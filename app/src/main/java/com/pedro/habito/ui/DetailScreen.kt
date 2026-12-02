@@ -117,6 +117,29 @@ fun DetailScreen(vm: MainViewModel, ui: HabitUi?, onBack: () -> Unit, onEdit: ()
                 Dot(Ice.copy(alpha = 0.7f)); Text(" congelado", style = MaterialTheme.typography.labelSmall)
             }
 
+            val yesterday = Days.today() - 1
+            val yc = ui.checkins[yesterday]
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Ontem: " + when (yc?.type) {
+                        CheckType.FULL -> "feito ✅"; CheckType.MINI -> "versão mínima ☑️"
+                        CheckType.FREEZE -> "congelado 🧊"; else -> "não marcado"
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                if (yc == null || yc.type == CheckType.FREEZE) {
+                    OutlinedButton(onClick = { vm.checkIn(h.id, false, yesterday) }) { Text("Fiz ontem") }
+                    if (h.miniVersion.isNotBlank()) {
+                        Spacer(Modifier.width(6.dp))
+                        OutlinedButton(onClick = { vm.checkIn(h.id, true, yesterday) }) { Text("Mínimo") }
+                    }
+                } else {
+                    TextButton(onClick = { vm.undo(h.id, yesterday) }) { Text("Desfazer") }
+                }
+            }
+            Text("Esqueceu de marcar? Dá para registrar só até o dia anterior.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
             val todayCheck = ui.checkins[Days.today()]
             if (todayCheck != null && todayCheck.type != CheckType.FREEZE) {
                 var note by remember(todayCheck.note) { mutableStateOf(todayCheck.note) }

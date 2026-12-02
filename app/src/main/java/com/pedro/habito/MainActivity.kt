@@ -77,6 +77,7 @@ private fun AppRoot(vm: MainViewModel) {
     val checkins by vm.allCheckins.collectAsStateWithLifecycle()
     val result by vm.lastResult.collectAsStateWithLifecycle()
     val frozen by vm.frozenNotice.collectAsStateWithLifecycle()
+    val widgetHintHidden by vm.widgetHintHidden.collectAsStateWithLifecycle()
     var template by remember { mutableStateOf<Template?>(null) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
@@ -87,7 +88,8 @@ private fun AppRoot(vm: MainViewModel) {
                 MainTabs(route = "home", onTab = { nav.navigate(it) { launchSingleTop = true; popUpTo("home") } },
                     onAdd = { template = null; nav.navigate("edit/-1") }) { pad ->
                     HomeScreen(vm, habits, profile, frozen, onOpen = { nav.navigate("detail/$it") },
-                        onAdd = { t -> template = t; nav.navigate("edit/-1") }, contentPadding = pad)
+                        onAdd = { t -> template = t; nav.navigate("edit/-1") }, contentPadding = pad,
+                        widgetHintHidden = widgetHintHidden)
                 }
             }
             composable("profile") {

@@ -59,11 +59,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun checkIn(id: Long, mini: Boolean) = viewModelScope.launch(Dispatchers.IO) {
-        repo.checkIn(id, mini)?.let { lastResult.value = it }
+    fun checkIn(id: Long, mini: Boolean, day: Long = Days.today()) = viewModelScope.launch(Dispatchers.IO) {
+        repo.checkIn(id, mini, day)?.let { lastResult.value = it }
     }
 
-    fun undo(id: Long) = viewModelScope.launch(Dispatchers.IO) { repo.undo(id) }
+    fun undo(id: Long, day: Long = Days.today()) = viewModelScope.launch(Dispatchers.IO) { repo.undo(id, day) }
+
+    val widgetHintHidden = MutableStateFlow(repo.prefs.widgetHintHidden)
+    fun hideWidgetHint() { repo.prefs.widgetHintHidden = true; widgetHintHidden.value = true }
 
     fun saveNote(id: Long, mood: Int, note: String) = viewModelScope.launch(Dispatchers.IO) {
         repo.updateNote(id, Days.today(), mood, note)

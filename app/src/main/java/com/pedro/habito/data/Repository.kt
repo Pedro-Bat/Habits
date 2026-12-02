@@ -76,15 +76,33 @@ class Repository private constructor(private val context: Context) {
     }
 
     /** Registra o check-in e calcula todas as recompensas. Retorna null se já feito. */
+    /**
+     * Registra o check-in e calcula todas as recompensas. Retorna null se já feito.
+     * Aceita hoje ou, no máximo, o dia anterior (para quem esqueceu de marcar).
+     */
     suspend fun checkIn(habitId: Long, mini: Boolean, day: Long = Days.today()): CheckResult? = mutex.withLock {
-        val habit = dao.get(habitId) ?: return@withLock null
-        if (dao.checkin(habitId, day) != null) return@withLock null
-        val before = statsFor(habit, day)
-        val comeback = before.missedLast
+        val today = Days.today()
+        if (day > today || day < today - 1) return@withLock null
+        val late = day < today
+        var habit = dao.get(habitId) ?: return@withLock null
+        val existing = dao.checkin(habitId, day)
+        if (existing != null) {
+            if (existing.type != CheckType.FREEZE) return@withLock null
+            // Troca o congelamento aplicado automaticamente pelo check-in real e devolve o gelo
+            dao.deleteCheckin(habitId, day)
+            habit = habit.copy(freezes = minOf(habit.freezes + 1, Rewards.MAX_FREEZES))
+            dao.update(habit)
+        }
+        if (day < habit.createdDay) {
+            habit = habit.copy(createdDay = day)
+            dao.update(habit)
+        }
+        val before = statsFor(habit, today)
+        val comeback = !late && before.missedLast
         val levelBefore = Levels.levelOf(prefs.xp)
 
         dao.upsertCheckin(Checkin(habitId, day, if (mini) CheckType.MINI else CheckType.FULL))
-        val after = statsFor(habit, day)
+        val after = statsFor(habit, today)
         val streak = after.currentStreak
 
         var xp = Rewards.baseXp(mini, streak, comeback)
@@ -127,8 +145,8 @@ class Repository private constructor(private val context: Context) {
         u(Achievement.MINI_SAVE, mini)
         u(Achievement.COMEBACK, comeback)
         val hour = LocalTime.now().hour
-        u(Achievement.EARLY_BIRD, hour < 7)
-        u(Achievement.NIGHT_OWL, hour >= 23)
+        u(Achievement.EARLY_BIRD, !late && hour < 7)
+        u(Achievement.NIGHT_OWL, !late && hour >= 23)
         u(Achievement.CHEST_LEGEND, chest?.rarity == Rarity.LEGENDARY)
         u(Achievement.CHESTS_10, prefs.chestsOpened >= 10)
         u(Achievement.LEVEL_5, levelAfter >= 5)
@@ -142,7 +160,7 @@ class Repository private constructor(private val context: Context) {
             habit = h, xp = xp, chest = chest, streak = streak, milestone = milestone,
             earnedFreeze = earnedFreeze, comeback = comeback, newAchievements = unlocked,
             levelUp = if (levelAfter > levelBefore) levelAfter else null,
-            praise = if (comeback) "Voltou! Nunca falhe duas vezes. +${Rewards.COMEBACK_BONUS} XP de retorno" else Messages.praise(mini),
+            praise = if (late) "Ontem marcado! Sequência recuperada." else if (comeback) "Voltou! Nunca falhe duas vezes. +${Rewards.COMEBACK_BONUS} XP de retorno" else Messages.praise(mini),
             identity = Messages.identityVote(h),
         )
     }

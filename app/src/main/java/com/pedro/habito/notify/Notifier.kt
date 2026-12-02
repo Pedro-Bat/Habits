@@ -47,14 +47,17 @@ object Notifier {
     )
 
     private fun action(context: Context, habitId: Long, action: String): PendingIntent = PendingIntent.getBroadcast(
-        context, (habitId * 10 + if (action == ActionReceiver.ACTION_MINI) 3 else 2).toInt(),
+        context, (habitId * 10 + when (action) { ActionReceiver.ACTION_MINI -> 3; ActionReceiver.ACTION_YESTERDAY -> 4; else -> 2 }).toInt(),
         Intent(context, ActionReceiver::class.java).setAction(action).putExtra(ActionReceiver.EXTRA_HABIT, habitId),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
     fun habitNotificationId(habitId: Long) = 10_000 + habitId.toInt()
 
-    fun showReminder(context: Context, habit: Habit, title: String, body: String, channel: String = CH_REMINDER) {
+    fun showReminder(
+        context: Context, habit: Habit, title: String, body: String,
+        channel: String = CH_REMINDER, offerYesterday: Boolean = false,
+    ) {
         if (!canPost(context)) return
         val b = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notif)
@@ -68,6 +71,9 @@ object Notifier {
             .addAction(0, "✅ Feito", action(context, habit.id, ActionReceiver.ACTION_DONE))
         if (habit.miniVersion.isNotBlank()) {
             b.addAction(0, "⏱️ Versão 2 min", action(context, habit.id, ActionReceiver.ACTION_MINI))
+        }
+        if (offerYesterday) {
+            b.addAction(0, "🕐 Fiz ontem", action(context, habit.id, ActionReceiver.ACTION_YESTERDAY))
         }
         NotificationManagerCompat.from(context).notify(habitNotificationId(habit.id), b.build())
     }

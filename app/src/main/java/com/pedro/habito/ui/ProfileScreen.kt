@@ -39,6 +39,7 @@ import com.pedro.habito.data.Checkin
 import com.pedro.habito.domain.Achievement
 import com.pedro.habito.domain.Levels
 import com.pedro.habito.notify.Scheduler
+import com.pedro.habito.widget.WidgetPin
 import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -104,6 +105,12 @@ fun ProfileScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+
+        Text("Widgets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { WidgetPin.request(context, today = true) }) { Text("➕ Widget Hoje") }
+            OutlinedButton(onClick = { WidgetPin.request(context, today = false) }) { Text("➕ Widget Sequência") }
         }
 
         Text("Notificações", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

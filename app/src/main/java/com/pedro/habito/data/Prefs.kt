@@ -50,6 +50,10 @@ class Prefs(context: Context) {
         get() = sp.getInt("lastLevel", 1)
         set(v) = sp.edit().putInt("lastLevel", v).apply()
 
+    var widgetHintHidden: Boolean
+        get() = sp.getBoolean("widgetHint", false)
+        set(v) = sp.edit().putBoolean("widgetHint", v).apply()
+
     fun observeChanges(): Flow<Unit> = callbackFlow {
         val l = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(Unit) }
         sp.registerOnSharedPreferenceChangeListener(l)

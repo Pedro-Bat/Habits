@@ -38,7 +38,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 val s = repo.statsFor(h)
                 if (h.isScheduled(today) && !s.doneToday && !h.archived) {
                     val body = if (s.missedLast) Messages.neverMissTwice() else Messages.reminderBody(h, s.currentStreak)
-                    Notifier.showReminder(context, h, Messages.reminderTitle(h), body)
+                    Notifier.showReminder(context, h, Messages.reminderTitle(h), body, offerYesterday = s.missedLast)
                 }
                 Scheduler.scheduleHabit(context, h)
             }
@@ -89,12 +89,14 @@ class ActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_DONE = "com.pedro.habito.DONE"
         const val ACTION_MINI = "com.pedro.habito.MINI"
+        const val ACTION_YESTERDAY = "com.pedro.habito.YESTERDAY"
         const val EXTRA_HABIT = "habit"
     }
 
     override fun onReceive(context: Context, intent: Intent) = runAsync {
         val id = intent.getLongExtra(EXTRA_HABIT, -1)
-        val r = Repository.get(context).checkIn(id, mini = intent.action == ACTION_MINI)
+        val day = if (intent.action == ACTION_YESTERDAY) Days.today() - 1 else Days.today()
+        val r = Repository.get(context).checkIn(id, mini = intent.action == ACTION_MINI, day = day)
         Notifier.cancel(context, 5)
         if (r != null) Notifier.showReward(context, r) else Notifier.cancel(context, Notifier.habitNotificationId(id))
     }

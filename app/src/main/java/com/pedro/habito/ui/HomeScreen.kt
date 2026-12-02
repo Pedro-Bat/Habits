@@ -54,6 +54,10 @@ import com.pedro.habito.data.Habit
 import com.pedro.habito.domain.Days
 import com.pedro.habito.domain.Levels
 import com.pedro.habito.domain.Messages
+import com.pedro.habito.domain.isScheduled
+import com.pedro.habito.widget.WidgetPin
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -68,7 +72,9 @@ fun HomeScreen(
     onOpen: (Long) -> Unit,
     onAdd: (Template?) -> Unit,
     contentPadding: PaddingValues,
+    widgetHintHidden: Boolean = true,
 ) {
+    val context = LocalContext.current
     val today = Days.today()
     val todayList = habits.filter { it.stats.scheduledToday }
     val other = habits.filter { !it.stats.scheduledToday }
@@ -84,6 +90,22 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { Header(profile, done, todayList.size) }
+
+        if (!widgetHintHidden && habits.isNotEmpty()) item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Flame.copy(alpha = 0.12f)).padding(14.dp),
+            ) {
+                Text("📌 Coloque os widgets na tela inicial", fontWeight = FontWeight.Bold, color = Flame)
+                Text("Ver os hábitos toda vez que desbloqueia o celular é um gatilho constante, e marcar com um toque tira o atrito.",
+                    style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { WidgetPin.request(context, today = true) }) { Text("Hoje") }
+                    OutlinedButton(onClick = { WidgetPin.request(context, today = false) }) { Text("Sequência") }
+                    TextButton(onClick = { vm.hideWidgetHint() }) { Text("Depois") }
+                }
+            }
+        }
 
         if (profile.why.isNotBlank()) item {
             Banner("💭 Seu porquê", profile.why, MaterialTheme.colorScheme.secondary)
@@ -167,6 +189,12 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
     val color = Color(h.color)
     val haptic = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
+    val yesterday = Days.today() - 1
+    val yc = ui.checkins[yesterday]
+    // Só é possível marcar atrasado o dia anterior (substitui um congelamento automático, se houver)
+    val canMarkYesterday = yc == null || yc.type == CheckType.FREEZE
+    val yesterdayCheck = yc?.takeIf { it.type != CheckType.FREEZE }
+    val showLateButton = canMarkYesterday && h.isScheduled(yesterday) && yesterday >= h.createdDay
     val bg by animateColorAsState(
         if (s.doneToday) color.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface, label = "bg",
     )
@@ -230,8 +258,31 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
                         } else {
                             DropdownMenuItem(text = { Text("↩️ Desfazer check-in") }, onClick = { menu = false; vm.undo(h.id) })
                         }
+                        if (canMarkYesterday) {
+                            DropdownMenuItem(text = { Text("🕐 Marcar ontem (esqueci)") }, onClick = { menu = false; vm.checkIn(h.id, false, yesterday) })
+                            if (h.miniVersion.isNotBlank()) DropdownMenuItem(
+                                text = { Text("🕐 Ontem fiz a versão 2 min") },
+                                onClick = { menu = false; vm.checkIn(h.id, true, yesterday) },
+                            )
+                        } else if (yesterdayCheck != null) {
+                            DropdownMenuItem(text = { Text("↩️ Desfazer ontem") }, onClick = { menu = false; vm.undo(h.id, yesterday) })
+                        }
                         DropdownMenuItem(text = { Text("📊 Detalhes") }, onClick = { menu = false; onOpen(h.id) })
                     }
+                }
+            }
+            if (showLateButton) {
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (yc?.type == CheckType.FREEZE) "🧊 Ontem foi congelado." else "Ontem ficou sem marcar.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        vm.checkIn(h.id, false, yesterday)
+                    }) { Text("Fiz ontem ✓") }
                 }
             }
             if (s.doneToday && s.todayType != CheckType.FREEZE && (ui.checkins[Days.today()]?.mood ?: 0) == 0) {
