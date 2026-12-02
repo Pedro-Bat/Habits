@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Hábito</string>
+    <string name="widget_loading">Carregando…</string>
+</resources>

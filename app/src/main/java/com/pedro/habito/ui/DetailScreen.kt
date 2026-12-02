@@ -1,0 +1,153 @@
+package com.pedro.habito.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pedro.habito.data.CheckType
+import com.pedro.habito.domain.Days
+import com.pedro.habito.domain.HabitStats
+import com.pedro.habito.domain.Messages
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailScreen(vm: MainViewModel, ui: HabitUi?, onBack: () -> Unit, onEdit: () -> Unit) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(ui?.habit?.name ?: "") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) } },
+                actions = {
+                    IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Editar") }
+                    IconButton(onClick = { ui?.let { vm.archive(it.habit) }; onBack() }) { Icon(Icons.Filled.Archive, "Arquivar") }
+                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Excluir") }
+                },
+            )
+        },
+    ) { pad ->
+        if (ui == null) return@Scaffold
+        val h = ui.habit
+        val s = ui.stats
+        val color = Color(h.color)
+        Column(
+            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(h.emoji, fontSize = 48.sp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    if (h.identity.isNotBlank()) Text("Eu sou uma pessoa que ${h.identity}", fontWeight = FontWeight.Bold)
+                    Text(Messages.intention(h) + ".", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (h.miniVersion.isNotBlank()) Text("Mínimo: ${h.miniVersion}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (h.reward.isNotBlank()) Text("Recompensa: ${h.reward}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatBox("🔥 ${s.currentStreak}", "sequência", Modifier.weight(1f), Flame)
+                StatBox("🏆 ${s.bestStreak}", "recorde", Modifier.weight(1f))
+                StatBox("🧊 ${h.freezes}", "congelamentos", Modifier.weight(1f), Ice)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatBox("${s.totalDone}", "repetições", Modifier.weight(1f))
+                StatBox("${(s.rate30 * 100).toInt()}%", "últimos 30 dias", Modifier.weight(1f))
+                StatBox("${(s.strength * 100).toInt()}%", "força", Modifier.weight(1f), color)
+            }
+
+            ProgressLine(
+                "🧠 Rumo ao automático", s.automaticity.toFloat(), color,
+                "${s.automaticityDays}/${HabitStats.AUTOMATICITY_TARGET} dias",
+            )
+            Text(
+                "Em média um comportamento leva 66 dias para ficar automático (Lally et al., 2010), variando de 18 a 254. " +
+                    "Perder um dia isolado não atrapalha esse processo, então não desanime com uma falha.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ProgressLine(
+                "💪 Força do hábito", s.strength.toFloat(), color, "${(s.strength * 100).toInt()}%",
+            )
+            Text(
+                "A força sobe com cada repetição e cai devagar quando você falha, em vez de zerar como a sequência.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Text("Histórico", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Heatmap(ui.checkins, color)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(color); Text(" feito  ", style = MaterialTheme.typography.labelSmall)
+                Dot(color.copy(alpha = 0.55f)); Text(" mínimo  ", style = MaterialTheme.typography.labelSmall)
+                Dot(Ice.copy(alpha = 0.7f)); Text(" congelado", style = MaterialTheme.typography.labelSmall)
+            }
+
+            val todayCheck = ui.checkins[Days.today()]
+            if (todayCheck != null && todayCheck.type != CheckType.FREEZE) {
+                var note by remember(todayCheck.note) { mutableStateOf(todayCheck.note) }
+                Text("Reflexão de hoje", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                MoodRow { vm.saveNote(h.id, it, note) }
+                OutlinedTextField(
+                    note, { note = it }, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("O que ajudou? O que atrapalhou?") },
+                )
+                OutlinedButton(onClick = { vm.saveNote(h.id, todayCheck.mood, note) }) { Text("Salvar nota") }
+            }
+
+            val notes = ui.checkins.values.filter { it.note.isNotBlank() || it.mood > 0 }.sortedByDescending { it.day }.take(30)
+            if (notes.isNotEmpty()) {
+                Text("Notas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val fmt = DateTimeFormatter.ofPattern("d MMM", Locale("pt", "BR"))
+                notes.forEach { c ->
+                    Text("${Days.date(c.day).format(fmt)}  ${moodEmoji(c.mood)}  ${c.note}")
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (confirmDelete && ui != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Excluir ${ui.habit.name}?") },
+            text = { Text("Todo o histórico será apagado. Se quiser só pausar, use arquivar.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(ui.habit); onBack() }) { Text("Excluir") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+        )
+    }
+}
