@@ -45,6 +45,8 @@ import com.pedro.habito.domain.Days
 import com.pedro.habito.domain.HabitStats
 import com.pedro.habito.domain.Levels
 import com.pedro.habito.domain.isScheduled
+import com.pedro.habito.domain.StatsCalculator
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import com.pedro.habito.notify.Notifier
 
 object Widgets {
@@ -160,18 +162,41 @@ class StreakWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = Repository.get(context)
         val today = Days.today()
-        val habits = repo.dao.active()
-        val stats = habits.map { repo.statsFor(it, today) }
-        val all = repo.dao.checkins()
         val weeks = 14
         // Começa na segunda-feira de (weeks-1) semanas atrás
         val startDay = today - Days.dow(today) - (weeks - 1) * 7
+        val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(-1)
+        val habitId = WidgetConfig.habitFor(context, appWidgetId)
+        val single = if (habitId > 0) repo.dao.get(habitId)?.takeIf { !it.archived } else null
+
+        if (single != null) {
+            val checks = repo.dao.checkinsFor(single.id).associateBy { it.day }
+            val stats = StatsCalculator.compute(single, checks, today)
+            val cells = (0 until weeks * 7).map { i ->
+                val d = startDay + i
+                when {
+                    d > today -> -1f
+                    else -> when (checks[d]?.type) {
+                        CheckType.FULL -> 1f
+                        CheckType.MINI -> 0.6f
+                        CheckType.FREEZE -> 2f
+                        else -> 0f
+                    }
+                }
+            }
+            provideContent { SingleHabitContent(single, stats, cells, weeks) }
+            return
+        }
+
+        val habits = repo.dao.active()
+        val stats = habits.map { repo.statsFor(it, today) }
+        val all = repo.dao.checkins()
         val byDay = all.filter { it.type != CheckType.FREEZE }.groupBy { it.day }
         val ratios = (0 until weeks * 7).map { i ->
             val d = startDay + i
             if (d > today) -1f else {
                 val sched = habits.count { it.isScheduled(d) && it.createdDay <= d }
-                if (sched == 0) 0f else (byDay[d]?.size ?: 0).toFloat() / sched
+                if (sched == 0) 0f else ((byDay[d]?.size ?: 0).toFloat() / sched).coerceAtMost(1f)
             }
         }
         val best = stats.maxOfOrNull { it.currentStreak } ?: 0
@@ -224,21 +249,76 @@ private fun StreakContent(best: Int, done: Int, sched: Int, xp: Int, ratios: Lis
             color = ACCENT, backgroundColor = CARD,
         )
         Spacer(GlanceModifier.height(6.dp))
-        // Glance limita 10 filhos por Row/Column: dividimos as semanas em blocos de 7
-        Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            for (chunk in (0 until weeks).chunked(7)) {
-                Row {
-                    for (w in chunk) {
-                        Column {
-                            for (d in 0 until 7) {
-                                Box(modifier = GlanceModifier.padding(1.dp)) {
-                                    Box(modifier = GlanceModifier.size(9.dp).background(heat(ratios[w * 7 + d])).cornerRadius(2.dp)) {}
-                                }
+        HeatGrid(weeks) { heat(ratios[it]) }
+    }
+}
+
+/** Glance limita 10 filhos por Row/Column: dividimos as semanas em blocos de 7. */
+@Composable
+private fun HeatGrid(weeks: Int, colorAt: (Int) -> ColorProvider) {
+    Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        for (chunk in (0 until weeks).chunked(7)) {
+            Row {
+                for (w in chunk) {
+                    Column {
+                        for (d in 0 until 7) {
+                            Box(modifier = GlanceModifier.padding(1.dp)) {
+                                Box(modifier = GlanceModifier.size(9.dp).background(colorAt(w * 7 + d)).cornerRadius(2.dp)) {}
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SingleHabitContent(h: Habit, s: HabitStats, cells: List<Float>, weeks: Int) {
+    val color = Color(h.color)
+    val colorP = ColorProvider(color)
+    Column(
+        modifier = GlanceModifier.fillMaxSize().background(BG).cornerRadius(20.dp).padding(10.dp)
+            .clickable(actionStartActivity<MainActivity>()),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.fillMaxWidth()) {
+            Text(h.emoji, style = TextStyle(fontSize = 24.sp))
+            Spacer(GlanceModifier.width(6.dp))
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Text(h.name, maxLines = 1, style = TextStyle(color = TEXT, fontSize = 14.sp, fontWeight = FontWeight.Bold))
+                Text(
+                    "🔥 ${s.currentStreak}  ·  🏆 ${s.bestStreak}" + if (h.freezes > 0) "  ·  🧊 ${h.freezes}" else "",
+                    style = TextStyle(color = colorP, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                )
+            }
+            val doneMod = GlanceModifier.size(40.dp).cornerRadius(20.dp)
+                .background(if (s.doneToday) colorP else CARD)
+            Box(
+                modifier = if (s.doneToday) doneMod else doneMod.clickable(actionRunCallback<CheckAction>(actionParametersOf(HabitKey to h.id))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (s.doneToday) "✓" else "○", style = TextStyle(color = TEXT, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+            }
+        }
+        Spacer(GlanceModifier.height(4.dp))
+        LinearProgressIndicator(
+            progress = s.automaticity.toFloat(),
+            modifier = GlanceModifier.fillMaxWidth().height(4.dp),
+            color = colorP, backgroundColor = CARD,
+        )
+        Text("${s.automaticityDays}/66 dias rumo ao automático", style = TextStyle(color = MUTED, fontSize = 10.sp))
+        Spacer(GlanceModifier.height(4.dp))
+        HeatGrid(weeks) { i ->
+            val v = cells[i]
+            ColorProvider(
+                when {
+                    v < 0f -> Color(0x00000000)
+                    v == 0f -> Color(0xFF222A35)
+                    v > 1.5f -> Color(0xFF58A6FF)
+                    v < 1f -> color.copy(alpha = 0.5f)
+                    else -> color
+                }
+            )
         }
     }
 }

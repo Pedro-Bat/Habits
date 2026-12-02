@@ -40,6 +40,7 @@ import com.pedro.habito.domain.Achievement
 import com.pedro.habito.domain.Levels
 import com.pedro.habito.notify.Scheduler
 import com.pedro.habito.widget.WidgetPin
+import com.pedro.habito.share.ShareCards
 import androidx.compose.ui.platform.LocalContext
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -69,6 +70,15 @@ fun ProfileScreen(
             Spacer(Modifier.height(10.dp))
             ProgressLine("XP total: ${profile.xp}", Levels.progress(profile.xp), Flame, "próximo: ${Levels.xpFor(level + 1)}")
         }
+
+        OutlinedButton(
+            onClick = {
+                val bmp = ShareCards.overallCard(profile.xp, habits.map { it.habit to it.stats }, checkins)
+                val cur = habits.maxOfOrNull { it.stats.currentStreak } ?: 0
+                ShareCards.share(context, bmp, "Nível $level no meu tracker de hábitos, 🔥 $cur dias seguidos!")
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("📤 Compartilhar meu progresso") }
 
         val real = checkins.filter { it.type != CheckType.FREEZE }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -110,8 +120,10 @@ fun ProfileScreen(
         Text("Widgets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { WidgetPin.request(context, today = true) }) { Text("➕ Widget Hoje") }
-            OutlinedButton(onClick = { WidgetPin.request(context, today = false) }) { Text("➕ Widget Sequência") }
+            OutlinedButton(onClick = { WidgetPin.request(context, today = false) }) { Text("➕ Widget geral") }
         }
+        Text("Para um widget de um hábito só, abra o hábito e toque em \"Widget deste hábito\". Segurando o widget na tela inicial também dá para trocar o hábito.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Text("Notificações", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         var morning by remember { mutableStateOf(vm.repo.prefs.morningEnabled) }

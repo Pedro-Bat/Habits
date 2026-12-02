@@ -39,6 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pedro.habito.data.CheckType
+import com.pedro.habito.share.ShareCards
+import com.pedro.habito.widget.WidgetPin
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.platform.LocalContext
 import com.pedro.habito.domain.Days
 import com.pedro.habito.domain.HabitStats
 import com.pedro.habito.domain.Messages
@@ -49,12 +53,19 @@ import java.util.Locale
 @Composable
 fun DetailScreen(vm: MainViewModel, ui: HabitUi?, onBack: () -> Unit, onEdit: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(ui?.habit?.name ?: "") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) } },
                 actions = {
+                    IconButton(onClick = {
+                        ui?.let {
+                            val bmp = ShareCards.habitCard(it.habit, it.stats, it.checkins)
+                            ShareCards.share(context, bmp, "${it.habit.emoji} ${it.stats.currentStreak} dias seguidos de ${it.habit.name} 🔥")
+                        }
+                    }) { Icon(Icons.Filled.Share, "Compartilhar") }
                     IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, "Editar") }
                     IconButton(onClick = { ui?.let { vm.archive(it.habit) }; onBack() }) { Icon(Icons.Filled.Archive, "Arquivar") }
                     IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Excluir") }
@@ -108,6 +119,13 @@ fun DetailScreen(vm: MainViewModel, ui: HabitUi?, onBack: () -> Unit, onEdit: ()
                 "A força sobe com cada repetição e cai devagar quando você falha, em vez de zerar como a sequência.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { WidgetPin.request(context, today = false, habitId = h.id) }) { Text("📌 Widget deste hábito") }
+                OutlinedButton(onClick = {
+                    ShareCards.share(context, ShareCards.habitCard(h, s, ui.checkins), "${h.emoji} ${s.currentStreak} dias seguidos de ${h.name} 🔥")
+                }) { Text("📤 Compartilhar") }
+            }
 
             Text("Histórico", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Heatmap(ui.checkins, color)
