@@ -28,7 +28,21 @@ data class Habit(
     val freezes: Int = 1,
     val archived: Boolean = false,
     val sortOrder: Int = 0,
-)
+    /** Quantas vezes por dia para contar como feito (ex.: 8 copos de água) */
+    val targetPerDay: Int = 1,
+    /** Horários de lembrete "HH:MM,HH:MM". Vazio = usa reminderHour/reminderMinute */
+    val reminderTimes: String = "",
+) {
+    fun times(): List<Pair<Int, Int>> {
+        val parsed = reminderTimes.split(",").mapNotNull { t ->
+            val p = t.trim().split(":")
+            if (p.size == 2) p[0].toIntOrNull()?.let { h -> p[1].toIntOrNull()?.let { m -> h to m } } else null
+        }.filter { it.first in 0..23 && it.second in 0..59 }.distinct().sortedBy { it.first * 60 + it.second }
+        return parsed.ifEmpty { listOf(reminderHour to reminderMinute) }
+    }
+}
+
+fun List<Pair<Int, Int>>.toTimesString() = joinToString(",") { "%02d:%02d".format(it.first, it.second) }
 
 object CheckType {
     const val FULL = 0
@@ -44,6 +58,8 @@ data class Checkin(
     /** 1..5, 0 = não informado */
     val mood: Int = 0,
     val note: String = "",
+    /** Quantas vezes foi feito no dia (hábitos com meta diária) */
+    val count: Int = 1,
     /** XP ganho neste check-in (para desfazer corretamente) */
     val xp: Int = 0,
     val timestamp: Long = System.currentTimeMillis(),

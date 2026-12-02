@@ -37,8 +37,15 @@ class ReminderReceiver : BroadcastReceiver() {
                 val h = repo.dao.get(intent.getLongExtra(EXTRA_HABIT, -1)) ?: return@runAsync
                 val s = repo.statsFor(h)
                 if (h.isScheduled(today) && !s.doneToday && !h.archived) {
-                    val body = if (s.missedLast) Messages.neverMissTwice() else Messages.reminderBody(h, s.currentStreak)
-                    Notifier.showReminder(context, h, Messages.reminderTitle(h), body, offerYesterday = s.missedLast)
+                    if (s.target > 1) {
+                        Notifier.showReminder(
+                            context, h, "${h.emoji} ${h.name}: ${s.todayCount}/${s.target}",
+                            Messages.countBody(h, s.todayCount, s.target, s.currentStreak),
+                        )
+                    } else {
+                        val body = if (s.missedLast) Messages.neverMissTwice() else Messages.reminderBody(h, s.currentStreak)
+                        Notifier.showReminder(context, h, Messages.reminderTitle(h), body, offerYesterday = s.missedLast)
+                    }
                 }
                 Scheduler.scheduleHabit(context, h)
             }
@@ -73,7 +80,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     val streak = atRisk.second.currentStreak
                     val title = if (streak > 0) Messages.atRiskTitle(streak) else "Ainda dá tempo hoje"
                     val body = pending.joinToString("\n") { (h, s) ->
-                        "${h.emoji} ${h.name}" + (if (s.currentStreak > 0) " · 🔥${s.currentStreak}" else "") +
+                        "${h.emoji} ${h.name}" + (if (s.target > 1) " (${s.todayCount}/${s.target})" else "") + (if (s.currentStreak > 0) " · 🔥${s.currentStreak}" else "") +
                             (if (h.miniVersion.isNotBlank()) " · mínimo: ${h.miniVersion}" else "")
                     }
                     if (pending.size == 1) Notifier.showReminder(context, atRisk.first, title, body, Notifier.CH_STREAK)

@@ -5,6 +5,10 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -49,6 +53,29 @@ object WidgetConfig {
     fun habitFor(c: Context, appWidgetId: Int): Long = sp(c).getLong("streak_$appWidgetId", -1L)
     fun set(c: Context, appWidgetId: Int, habitId: Long) = sp(c).edit().putLong("streak_$appWidgetId", habitId).apply()
 
+    /** Hábito escolhido no app antes de fixar o widget (alguns launchers abrem a tela de configuração mesmo assim). */
+    fun setPending(c: Context, habitId: Long) =
+        sp(c).edit().putLong("pending_habit", habitId).putLong("pending_time", System.currentTimeMillis()).apply()
+
+    fun takePending(c: Context): Long? {
+        val p = sp(c)
+        val t = p.getLong("pending_time", 0)
+        if (System.currentTimeMillis() - t > 120_000) return null
+        val id = p.getLong("pending_habit", -1L)
+        p.edit().remove("pending_time").remove("pending_habit").apply()
+        return id
+    }
+
+    fun observe(c: Context, appWidgetId: Int): Flow<Long> = callbackFlow {
+        val prefs = sp(c)
+        val l = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "streak_$appWidgetId") trySend(habitFor(c, appWidgetId))
+        }
+        prefs.registerOnSharedPreferenceChangeListener(l)
+        trySend(habitFor(c, appWidgetId))
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(l) }
+    }
+
     suspend fun apply(c: Context, appWidgetId: Int, habitId: Long) {
         set(c, appWidgetId, habitId)
         runCatching {
@@ -73,6 +100,11 @@ class StreakWidgetConfigActivity : ComponentActivity() {
                 setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
                 finish()
             }
+        }
+
+        WidgetConfig.takePending(applicationContext)?.let { pending ->
+            choose(pending)
+            return
         }
 
         setContent {
@@ -119,6 +151,7 @@ class WidgetPinnedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = runAsync {
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            WidgetConfig.takePending(context)
             WidgetConfig.apply(context, id, intent.getLongExtra(EXTRA_HABIT, -1L))
         }
     }

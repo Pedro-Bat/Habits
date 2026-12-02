@@ -23,6 +23,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,7 +117,19 @@ private fun AppRoot(vm: MainViewModel) {
                     onEdit = { nav.navigate("edit/$id") })
             }
         }
-        result?.let { r ->
+        result?.takeIf { it.partial }?.let { r ->
+            LaunchedEffect(r) { delay(1600); if (vm.lastResult.value === r) vm.lastResult.value = null }
+            Confetti(key = r, intensity = 25)
+            Box(Modifier.fillMaxSize().padding(bottom = 110.dp), contentAlignment = Alignment.BottomCenter) {
+                Text(
+                    "${r.praise}  +${r.xp} XP",
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.inverseSurface)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.inverseOnSurface, fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        result?.takeIf { !it.partial }?.let { r ->
             val big = r.chest != null || r.milestone != null || r.levelUp != null || r.newAchievements.isNotEmpty()
             Confetti(key = r, intensity = if (big) 160 else 70)
             RewardDialog(r) { vm.lastResult.value = null }

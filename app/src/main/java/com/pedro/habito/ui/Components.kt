@@ -133,7 +133,7 @@ fun RewardDialog(r: CheckResult, onDismiss: () -> Unit) {
 
 /** Mapa de calor estilo GitHub para um hábito. */
 @Composable
-fun Heatmap(checkins: Map<Long, Checkin>, color: Color, weeks: Int = 17, modifier: Modifier = Modifier) {
+fun Heatmap(checkins: Map<Long, Checkin>, color: Color, weeks: Int = 17, modifier: Modifier = Modifier, target: Int = 1) {
     val today = Days.today()
     val start = today - Days.dow(today) - (weeks - 1) * 7
     val empty = MaterialTheme.colorScheme.surfaceVariant
@@ -145,7 +145,7 @@ fun Heatmap(checkins: Map<Long, Checkin>, color: Color, weeks: Int = 17, modifie
             if (day > today) continue
             val c = checkins[day]
             val col = when (c?.type) {
-                CheckType.FULL -> color
+                CheckType.FULL -> if ((c?.count ?: 1) >= target) color else color.copy(alpha = 0.25f)
                 CheckType.MINI -> color.copy(alpha = 0.55f)
                 CheckType.FREEZE -> Ice.copy(alpha = 0.7f)
                 else -> empty

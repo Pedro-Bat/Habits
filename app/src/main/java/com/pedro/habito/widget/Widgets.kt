@@ -39,6 +39,10 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.pedro.habito.MainActivity
 import com.pedro.habito.data.CheckType
+import com.pedro.habito.data.Checkin
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.flow.map
 import com.pedro.habito.data.Habit
 import com.pedro.habito.data.Repository
 import com.pedro.habito.domain.Days
@@ -68,10 +72,32 @@ private val DONE = ColorProvider(Color(0xFF2EA043))
 class TodayWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = Repository.get(context)
-        val today = Days.today()
-        val items = repo.dao.active().filter { it.isScheduled(today) }.map { it to repo.statsFor(it, today) }
-        val xp = repo.prefs.xp
-        provideContent { TodayContent(items, xp) }
+        // Fluxos criados uma vez: o widget se redesenha sozinho quando os dados mudam
+        val habitsFlow = repo.dao.observeActive()
+        val checksFlow = repo.dao.observeCheckins()
+        val xpFlow = repo.prefs.observeChanges().map { repo.prefs.xp }
+        provideContent {
+            val habits by habitsFlow.collectAsState(initial = null)
+            val checks by checksFlow.collectAsState(initial = null)
+            val xp by xpFlow.collectAsState(initial = repo.prefs.xp)
+            val hs = habits
+            val cs = checks
+            if (hs == null || cs == null) Loading() else {
+                val today = Days.today()
+                val byHabit = cs.groupBy { it.habitId }
+                val items = hs.filter { it.isScheduled(today) }.map { h ->
+                    h to StatsCalculator.compute(h, byHabit[h.id].orEmpty().associateBy { it.day }, today)
+                }
+                TodayContent(items, xp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Loading() {
+    Box(modifier = GlanceModifier.fillMaxSize().background(BG).cornerRadius(20.dp), contentAlignment = Alignment.Center) {
+        Text("…", style = TextStyle(color = MUTED, fontSize = 18.sp))
     }
 }
 
@@ -149,10 +175,14 @@ private fun HabitRow(h: Habit, s: HabitStats) {
             Text("🔥${s.currentStreak}", style = TextStyle(color = ACCENT, fontSize = 13.sp, fontWeight = FontWeight.Bold))
             Spacer(GlanceModifier.width(6.dp))
         }
-        Text(
-            when (s.todayType) { CheckType.FULL -> "✅"; CheckType.MINI -> "☑️"; else -> "⭕" },
-            style = TextStyle(fontSize = 16.sp),
-        )
+        if (s.target > 1 && !isDone) {
+            Text("${s.todayCount}/${s.target} ➕", style = TextStyle(color = TEXT, fontSize = 14.sp, fontWeight = FontWeight.Bold))
+        } else {
+            Text(
+                when (s.todayType) { CheckType.FULL -> "✅"; CheckType.MINI -> "☑️"; else -> "⭕" },
+                style = TextStyle(fontSize = 16.sp),
+            )
+        }
     }
 }
 
@@ -161,50 +191,63 @@ private fun HabitRow(h: Habit, s: HabitStats) {
 class StreakWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val repo = Repository.get(context)
-        val today = Days.today()
-        val weeks = 14
-        // Começa na segunda-feira de (weeks-1) semanas atrás
-        val startDay = today - Days.dow(today) - (weeks - 1) * 7
         val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(-1)
-        val habitId = WidgetConfig.habitFor(context, appWidgetId)
-        val single = if (habitId > 0) repo.dao.get(habitId)?.takeIf { !it.archived } else null
-
-        if (single != null) {
-            val checks = repo.dao.checkinsFor(single.id).associateBy { it.day }
-            val stats = StatsCalculator.compute(single, checks, today)
-            val cells = (0 until weeks * 7).map { i ->
-                val d = startDay + i
-                when {
-                    d > today -> -1f
-                    else -> when (checks[d]?.type) {
-                        CheckType.FULL -> 1f
-                        CheckType.MINI -> 0.6f
-                        CheckType.FREEZE -> 2f
-                        else -> 0f
-                    }
-                }
-            }
-            provideContent { SingleHabitContent(single, stats, cells, weeks) }
-            return
+        val habitsFlow = repo.dao.observeActive()
+        val checksFlow = repo.dao.observeCheckins()
+        val xpFlow = repo.prefs.observeChanges().map { repo.prefs.xp }
+        val configFlow = WidgetConfig.observe(context, appWidgetId)
+        provideContent {
+            val habits by habitsFlow.collectAsState(initial = null)
+            val checks by checksFlow.collectAsState(initial = null)
+            val xp by xpFlow.collectAsState(initial = repo.prefs.xp)
+            val habitId by configFlow.collectAsState(initial = WidgetConfig.habitFor(context, appWidgetId))
+            val hs = habits
+            val cs = checks
+            if (hs == null || cs == null) Loading() else StreakBody(hs, cs, xp, habitId)
         }
-
-        val habits = repo.dao.active()
-        val stats = habits.map { repo.statsFor(it, today) }
-        val all = repo.dao.checkins()
-        val byDay = all.filter { it.type != CheckType.FREEZE }.groupBy { it.day }
-        val ratios = (0 until weeks * 7).map { i ->
-            val d = startDay + i
-            if (d > today) -1f else {
-                val sched = habits.count { it.isScheduled(d) && it.createdDay <= d }
-                if (sched == 0) 0f else ((byDay[d]?.size ?: 0).toFloat() / sched).coerceAtMost(1f)
-            }
-        }
-        val best = stats.maxOfOrNull { it.currentStreak } ?: 0
-        val doneToday = stats.count { it.doneToday }
-        val sched = stats.count { it.scheduledToday }
-        val xp = repo.prefs.xp
-        provideContent { StreakContent(best, doneToday, sched, xp, ratios, weeks) }
     }
+}
+
+@Composable
+private fun StreakBody(habits: List<Habit>, all: List<Checkin>, xp: Int, habitId: Long) {
+    val today = Days.today()
+    val weeks = 14
+    // Começa na segunda-feira de (weeks-1) semanas atrás
+    val startDay = today - Days.dow(today) - (weeks - 1) * 7
+    val byHabit = all.groupBy { it.habitId }
+    val single = habits.firstOrNull { it.id == habitId }
+    if (single != null) {
+        val raw = byHabit[single.id].orEmpty().associateBy { it.day }
+        val stats = StatsCalculator.compute(single, raw, today)
+        val cells = (0 until weeks * 7).map { i ->
+            val d = startDay + i
+            val c = raw[d]
+            when {
+                d > today -> -1f
+                c == null -> 0f
+                c.type == CheckType.FREEZE -> 2f
+                c.type == CheckType.MINI -> 0.6f
+                StatsCalculator.isComplete(c, single.targetPerDay) -> 1f
+                else -> 0.3f
+            }
+        }
+        SingleHabitContent(single, stats, cells, weeks)
+        return
+    }
+    val stats = habits.map { h -> StatsCalculator.compute(h, byHabit[h.id].orEmpty().associateBy { it.day }, today) }
+    val target = habits.associate { it.id to it.targetPerDay }
+    val byDay = all.filter { it.type != CheckType.FREEZE && StatsCalculator.isComplete(it, target[it.habitId] ?: 1) }.groupBy { it.day }
+    val ratios = (0 until weeks * 7).map { i ->
+        val d = startDay + i
+        if (d > today) -1f else {
+            val sched = habits.count { it.isScheduled(d) && it.createdDay <= d }
+            if (sched == 0) 0f else ((byDay[d]?.size ?: 0).toFloat() / sched).coerceAtMost(1f)
+        }
+    }
+    StreakContent(
+        stats.maxOfOrNull { it.currentStreak } ?: 0, stats.count { it.doneToday }, stats.count { it.scheduledToday },
+        xp, ratios, weeks,
+    )
 }
 
 class StreakWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -297,7 +340,10 @@ private fun SingleHabitContent(h: Habit, s: HabitStats, cells: List<Float>, week
                 modifier = if (s.doneToday) doneMod else doneMod.clickable(actionRunCallback<CheckAction>(actionParametersOf(HabitKey to h.id))),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(if (s.doneToday) "✓" else "○", style = TextStyle(color = TEXT, fontSize = 20.sp, fontWeight = FontWeight.Bold))
+                Text(
+                    if (s.doneToday) "✓" else if (s.target > 1) "${s.todayCount}/${s.target}" else "○",
+                    style = TextStyle(color = TEXT, fontSize = if (s.target > 1 && !s.doneToday) 12.sp else 20.sp, fontWeight = FontWeight.Bold),
+                )
             }
         }
         Spacer(GlanceModifier.height(4.dp))
@@ -315,6 +361,7 @@ private fun SingleHabitContent(h: Habit, s: HabitStats, cells: List<Float>, week
                     v < 0f -> Color(0x00000000)
                     v == 0f -> Color(0xFF222A35)
                     v > 1.5f -> Color(0xFF58A6FF)
+                    v < 0.5f -> color.copy(alpha = 0.25f)
                     v < 1f -> color.copy(alpha = 0.5f)
                     else -> color
                 }

@@ -55,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pedro.habito.data.Habit
+import com.pedro.habito.data.toTimesString
+import androidx.compose.ui.text.style.TextAlign
 import com.pedro.habito.domain.Days
 import com.pedro.habito.domain.Messages
 
@@ -81,6 +83,13 @@ fun EditHabitScreen(vm: MainViewModel, habitId: Long, template: Template?, onDon
     var minute by rememberSaveable { mutableIntStateOf(0) }
     var color by rememberSaveable { mutableLongStateOf(template?.color ?: HabitColors.first()) }
     var showTime by remember { mutableStateOf(false) }
+    var target by rememberSaveable { mutableIntStateOf(template?.target ?: 1) }
+    var timesStr by rememberSaveable { mutableStateOf(template?.times ?: "") }
+    var everyStart by rememberSaveable { mutableIntStateOf(8) }
+    var everyEnd by rememberSaveable { mutableIntStateOf(22) }
+    var everyHours by rememberSaveable { mutableIntStateOf(2) }
+    fun currentTimes(): List<Pair<Int, Int>> =
+        Habit(name = "", createdDay = 0, reminderTimes = timesStr, reminderHour = hour, reminderMinute = minute).times()
 
     LaunchedEffect(habitId) {
         if (habitId > 0) {
@@ -89,6 +98,7 @@ fun EditHabitScreen(vm: MainViewModel, habitId: Long, template: Template?, onDon
             name = h.name; emoji = h.emoji; identity = h.identity; cue = h.cue; location = h.location
             mini = h.miniVersion; reward = h.reward; days = h.daysMask; reminder = h.reminderEnabled
             hour = h.reminderHour; minute = h.reminderMinute; color = h.color
+            target = h.targetPerDay; timesStr = h.times().toTimesString()
         }
     }
 
@@ -152,11 +162,53 @@ fun EditHabitScreen(vm: MainViewModel, habitId: Long, template: Template?, onDon
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Vezes por dia", Modifier.weight(1f))
+                Stepper(target, 1..30) { target = it }
+            }
+            if (target > 1) Text(
+                "Cada toque soma +1 (ex.: copos de água). O dia só conta para a sequência quando bater $target.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(reminder, { reminder = it })
                 Spacer(Modifier.width(12.dp))
-                Text("Lembrete às")
-                TextButton(onClick = { showTime = true }, enabled = reminder) {
-                    Text("%02d:%02d".format(hour, minute), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Lembretes", fontWeight = FontWeight.SemiBold)
+            }
+            if (reminder) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    currentTimes().forEach { t ->
+                        Row(
+                            Modifier.clip(RoundedCornerShape(50)).background(Color(color).copy(alpha = 0.18f))
+                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("%02d:%02d".format(t.first, t.second), fontWeight = FontWeight.Bold)
+                            Text(" ✕", modifier = Modifier.clip(CircleShape).clickable {
+                                val rest = currentTimes() - t
+                                if (rest.isNotEmpty()) timesStr = rest.toTimesString()
+                            }.padding(6.dp))
+                        }
+                    }
+                    TextButton(onClick = { showTime = true }) { Text("+ Horário") }
+                }
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                ) {
+                    Text("Repetir automaticamente", fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("A cada", Modifier.width(64.dp)); Stepper(everyHours, 1..12) { everyHours = it }; Text(" h")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Das", Modifier.width(64.dp)); Stepper(everyStart, 0..23) { everyStart = it }; Text(" h")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Até", Modifier.width(64.dp)); Stepper(everyEnd, 0..23) { everyEnd = it }; Text(" h")
+                    }
+                    TextButton(onClick = {
+                        val list = (everyStart..maxOf(everyStart, everyEnd) step everyHours).map { it to 0 }
+                        timesStr = list.toTimesString()
+                    }) { Text("Gerar horários") }
                 }
             }
 
@@ -178,7 +230,9 @@ fun EditHabitScreen(vm: MainViewModel, habitId: Long, template: Template?, onDon
                         base.copy(
                             name = name.trim(), emoji = emoji, identity = identity.trim(), cue = cue.trim(),
                             location = location.trim(), miniVersion = mini.trim(), reward = reward.trim(),
-                            daysMask = days, reminderEnabled = reminder, reminderHour = hour, reminderMinute = minute,
+                            daysMask = days, reminderEnabled = reminder,
+                            reminderHour = currentTimes().first().first, reminderMinute = currentTimes().first().second,
+                            reminderTimes = currentTimes().toTimesString(), targetPerDay = target,
                             color = color,
                         )
                     ) { onDone() }
@@ -192,13 +246,27 @@ fun EditHabitScreen(vm: MainViewModel, habitId: Long, template: Template?, onDon
     }
 
     if (showTime) {
-        val state = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = true)
+        val state = rememberTimePickerState(initialHour = 12, initialMinute = 0, is24Hour = true)
         AlertDialog(
             onDismissRequest = { showTime = false },
-            confirmButton = { TextButton(onClick = { hour = state.hour; minute = state.minute; showTime = false }) { Text("OK") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    timesStr = (currentTimes() + (state.hour to state.minute)).distinct().sortedBy { it.first * 60 + it.second }.toTimesString()
+                    showTime = false
+                }) { Text("Adicionar") }
+            },
             dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancelar") } },
             text = { TimePicker(state) },
         )
+    }
+}
+
+@Composable
+fun Stepper(value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { if (value > range.first) onChange(value - 1) }) { Text("−", fontSize = 20.sp) }
+        Text("$value", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.width(32.dp), textAlign = TextAlign.Center)
+        TextButton(onClick = { if (value < range.last) onChange(value + 1) }) { Text("+", fontSize = 20.sp) }
     }
 }
 

@@ -92,6 +92,8 @@ fun ProfileScreen(
             StatBox("${checkins.count { it.type == CheckType.FREEZE }}", "congelamentos usados", Modifier.weight(1f), Ice)
         }
 
+        OverallCharts(habits, checkins)
+
         Text("💭 Seu porquê", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text("Escreva por que esses hábitos importam. Aparece no topo da tela inicial para lembrar você nos dias difíceis.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -166,4 +168,60 @@ object Science {
         "🌅 Efeito novo começo" to "Segundas, início de mês e de ano aumentam a motivação para recomeçar (Dai, Milkman & Riis, 2014).",
         "🍫 Agrupamento de tentações" to "Junte algo que você precisa fazer com algo que gosta (Milkman, 2014).",
     )
+}
+
+
+@Composable
+private fun OverallCharts(habits: List<HabitUi>, checkins: List<Checkin>) {
+    if (habits.isEmpty()) return
+    val today = com.pedro.habito.domain.Days.today()
+    val targets = habits.associate { it.habit.id to it.habit.targetPerDay }
+    val done = checkins.filter { it.type != CheckType.FREEZE && com.pedro.habito.domain.StatsCalculator.isComplete(it, targets[it.habitId] ?: 1) }
+    val byDay = done.groupBy { it.day }
+
+    Text("Gráficos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+    val days = (29 downTo 0).map { today - it }
+    ChartCard("Hábitos concluídos por dia", "Últimos 30 dias") {
+        BarChart(
+            days.map { (byDay[it]?.size ?: 0).toFloat() },
+            days.mapIndexed { i, d -> if (i % 5 == 4 || i == 29) com.pedro.habito.domain.Days.date(d).dayOfMonth.toString() else "" },
+            Flame, highlightLast = true, valueLabel = { "" }, height = 120,
+        )
+    }
+
+    ChartCard("Taxa de conclusão por hábito", "Últimos 30 dias") {
+        HBars(habits.sortedByDescending { it.stats.rate30 }.map {
+            Triple("${it.habit.emoji} ${it.habit.name}", it.stats.rate30.toFloat(), androidx.compose.ui.graphics.Color(it.habit.color))
+        })
+    }
+
+    val rates = (0..6).map { dow ->
+        var sched = 0; var ok = 0
+        for (back in 1..84) {
+            val d = today - back
+            if (com.pedro.habito.domain.Days.dow(d) != dow) continue
+            habits.forEach { hu ->
+                val h = hu.habit
+                if (d >= h.createdDay && (h.daysMask and (1 shl dow)) != 0) {
+                    sched++
+                    if (byDay[d]?.any { it.habitId == h.id } == true) ok++
+                }
+            }
+        }
+        if (sched == 0) 0f else ok.toFloat() / sched
+    }
+    ChartCard("Seus dias da semana", "Taxa de conclusão nas últimas 12 semanas") {
+        BarChart(rates, weekdayShort, Success, max = 1f, valueLabel = { "${(it * 100).toInt()}%" })
+    }
+
+    val moods = checkins.filter { it.mood in 1..5 }
+    if (moods.isNotEmpty()) {
+        ChartCard("Como você se sentiu", "${moods.size} registros de humor") {
+            BarChart(
+                (1..5).map { m -> moods.count { it.mood == m }.toFloat() },
+                listOf("😫", "😕", "😐", "🙂", "🤩"), Ice, valueLabel = { it.toInt().toString() }, height = 100,
+            )
+        }
+    }
 }

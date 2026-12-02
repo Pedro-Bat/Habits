@@ -29,6 +29,10 @@ data class CheckResult(
     val levelUp: Int?,
     val praise: String,
     val identity: String,
+    /** true = +1 numa meta diária ainda não completa (sem celebração grande) */
+    val partial: Boolean = false,
+    val count: Int = 1,
+    val target: Int = 1,
 )
 
 class Repository private constructor(private val context: Context) {
@@ -63,8 +67,20 @@ class Repository private constructor(private val context: Context) {
 
     suspend fun undo(habitId: Long, day: Long = Days.today()) = mutex.withLock {
         val c = dao.checkin(habitId, day) ?: return@withLock
-        dao.deleteCheckin(habitId, day)
-        prefs.xp = (prefs.xp - c.xp).coerceAtLeast(0)
+        val target = dao.get(habitId)?.targetPerDay ?: 1
+        if (c.type == CheckType.FULL && c.count > 1) {
+            // Meta diária: desfaz só uma unidade
+            val remove = when {
+                c.count > target -> 1
+                c.count == target -> (c.xp - 2 * (target - 1)).coerceAtLeast(0)
+                else -> 2
+            }
+            dao.upsertCheckin(c.copy(count = c.count - 1, xp = (c.xp - remove).coerceAtLeast(0)))
+            prefs.xp = (prefs.xp - remove).coerceAtLeast(0)
+        } else {
+            dao.deleteCheckin(habitId, day)
+            prefs.xp = (prefs.xp - c.xp).coerceAtLeast(0)
+        }
         Widgets.refresh(context)
     }
 
@@ -75,7 +91,6 @@ class Repository private constructor(private val context: Context) {
         if (notes >= 10) unlock(Achievement.REFLECT_10)
     }
 
-    /** Registra o check-in e calcula todas as recompensas. Retorna null se já feito. */
     /**
      * Registra o check-in e calcula todas as recompensas. Retorna null se já feito.
      * Aceita hoje ou, no máximo, o dia anterior (para quem esqueceu de marcar).
@@ -86,12 +101,41 @@ class Repository private constructor(private val context: Context) {
         val late = day < today
         var habit = dao.get(habitId) ?: return@withLock null
         val existing = dao.checkin(habitId, day)
+        val target = habit.targetPerDay.coerceAtLeast(1)
+        var prevCount = 0
+        var prevXp = 0
+        var keep: Checkin? = null
         if (existing != null) {
-            if (existing.type != CheckType.FREEZE) return@withLock null
-            // Troca o congelamento aplicado automaticamente pelo check-in real e devolve o gelo
-            dao.deleteCheckin(habitId, day)
-            habit = habit.copy(freezes = minOf(habit.freezes + 1, Rewards.MAX_FREEZES))
-            dao.update(habit)
+            when {
+                existing.type == CheckType.FREEZE -> {
+                    // Troca o congelamento aplicado automaticamente pelo check-in real e devolve o gelo
+                    dao.deleteCheckin(habitId, day)
+                    habit = habit.copy(freezes = minOf(habit.freezes + 1, Rewards.MAX_FREEZES))
+                    dao.update(habit)
+                }
+                existing.type == CheckType.FULL && target > 1 && !mini -> {
+                    if (existing.count >= target) {
+                        // Além da meta: registra, com um XP simbólico
+                        val n = existing.count + 1
+                        dao.upsertCheckin(existing.copy(count = n, xp = existing.xp + 1, timestamp = System.currentTimeMillis()))
+                        prefs.xp = prefs.xp + 1
+                        Widgets.refresh(context)
+                        return@withLock partialResult(habit, n, target, 1, "Além da meta! $n/$target")
+                    }
+                    prevCount = existing.count; prevXp = existing.xp; keep = existing
+                }
+                else -> return@withLock null
+            }
+        }
+        val newCount = if (mini) 1 else if (late) maxOf(target, prevCount + 1) else prevCount + 1
+        if (!mini && newCount < target) {
+            val gain = 2
+            dao.upsertCheckin(
+                (keep ?: Checkin(habitId, day, CheckType.FULL)).copy(count = newCount, xp = prevXp + gain, timestamp = System.currentTimeMillis())
+            )
+            prefs.xp = prefs.xp + gain
+            Widgets.refresh(context)
+            return@withLock partialResult(habit, newCount, target, gain, "${habit.emoji} $newCount/$target · faltam ${target - newCount}")
         }
         if (day < habit.createdDay) {
             habit = habit.copy(createdDay = day)
@@ -101,7 +145,10 @@ class Repository private constructor(private val context: Context) {
         val comeback = !late && before.missedLast
         val levelBefore = Levels.levelOf(prefs.xp)
 
-        dao.upsertCheckin(Checkin(habitId, day, if (mini) CheckType.MINI else CheckType.FULL))
+        val base = (keep ?: Checkin(habitId, day)).copy(
+            type = if (mini) CheckType.MINI else CheckType.FULL, count = newCount, timestamp = System.currentTimeMillis(),
+        )
+        dao.upsertCheckin(base)
         val after = statsFor(habit, today)
         val streak = after.currentStreak
 
@@ -120,7 +167,7 @@ class Repository private constructor(private val context: Context) {
             h = h.copy(freezes = h.freezes + 1); earnedFreeze = true
         }
         if (h != habit) dao.update(h)
-        dao.upsertCheckin(Checkin(habitId, day, if (mini) CheckType.MINI else CheckType.FULL, xp = xp))
+        dao.upsertCheckin(base.copy(xp = prevXp + xp))
         prefs.xp = prefs.xp + xp
         val levelAfter = Levels.levelOf(prefs.xp)
 
@@ -162,14 +209,21 @@ class Repository private constructor(private val context: Context) {
             levelUp = if (levelAfter > levelBefore) levelAfter else null,
             praise = if (late) "Ontem marcado! Sequência recuperada." else if (comeback) "Voltou! Nunca falhe duas vezes. +${Rewards.COMEBACK_BONUS} XP de retorno" else Messages.praise(mini),
             identity = Messages.identityVote(h),
+            count = newCount, target = target,
         )
     }
+
+    private suspend fun partialResult(h: Habit, count: Int, target: Int, xp: Int, praise: String) = CheckResult(
+        habit = h, xp = xp, chest = null, streak = statsFor(h).currentStreak, milestone = null, earnedFreeze = false,
+        comeback = false, newAchievements = emptyList(), levelUp = null, praise = praise, identity = "",
+        partial = true, count = count, target = target,
+    )
 
     private suspend fun isPerfectDay(day: Long, all: List<Checkin>): Boolean {
         val habits = dao.active().filter { it.isScheduled(day) && it.createdDay <= day }
         if (habits.isEmpty()) return false
-        val done = all.filter { it.day == day && it.type != CheckType.FREEZE }.map { it.habitId }.toSet()
-        return habits.all { it.id in done }
+        val byId = all.filter { it.day == day && it.type != CheckType.FREEZE }.associateBy { it.habitId }
+        return habits.all { h -> byId[h.id]?.let { StatsCalculator.isComplete(it, h.targetPerDay) } == true }
     }
 
     private suspend fun unlock(a: Achievement): Boolean = dao.unlock(AchievementRow(a.name)) != -1L

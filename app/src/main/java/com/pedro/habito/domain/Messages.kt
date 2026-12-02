@@ -49,6 +49,17 @@ object Messages {
         return options.random()
     }
 
+    fun countBody(h: Habit, count: Int, target: Int, streak: Int): String {
+        val left = target - count
+        val opts = mutableListOf(
+            "Mais um? Faltam $left para a meta de hoje.",
+            "$count de $target. Um toque em +1 e pronto.",
+            if (count == 0) "Ainda nenhum hoje. Começa agora com o primeiro." else "Você já fez $count. Bora manter o ritmo!",
+        )
+        if (streak > 0) opts += "Faltam $left para manter a sequência de $streak dias 🔥"
+        return opts.random()
+    }
+
     fun atRiskTitle(streak: Int): String = listOf(
         "🔥 Sua sequência de $streak dias está em risco!",
         "⚠️ $streak dias podem virar zero hoje",

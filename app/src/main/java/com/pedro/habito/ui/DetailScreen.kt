@@ -46,6 +46,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.pedro.habito.domain.Days
 import com.pedro.habito.domain.HabitStats
 import com.pedro.habito.domain.Messages
+import com.pedro.habito.domain.StatsCalculator
+import com.pedro.habito.domain.isScheduled
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -128,24 +130,29 @@ fun DetailScreen(vm: MainViewModel, ui: HabitUi?, onBack: () -> Unit, onEdit: ()
             }
 
             Text("Histórico", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Heatmap(ui.checkins, color)
+            Heatmap(ui.checkins, color, target = h.targetPerDay)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Dot(color); Text(" feito  ", style = MaterialTheme.typography.labelSmall)
                 Dot(color.copy(alpha = 0.55f)); Text(" mínimo  ", style = MaterialTheme.typography.labelSmall)
                 Dot(Ice.copy(alpha = 0.7f)); Text(" congelado", style = MaterialTheme.typography.labelSmall)
             }
 
+            HabitCharts(ui)
+
             val yesterday = Days.today() - 1
             val yc = ui.checkins[yesterday]
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Ontem: " + when (yc?.type) {
-                        CheckType.FULL -> "feito ✅"; CheckType.MINI -> "versão mínima ☑️"
-                        CheckType.FREEZE -> "congelado 🧊"; else -> "não marcado"
+                    "Ontem: " + when {
+                        yc == null -> "não marcado"
+                        yc.type == CheckType.MINI -> "versão mínima ☑️"
+                        yc.type == CheckType.FREEZE -> "congelado 🧊"
+                        StatsCalculator.isComplete(yc, h.targetPerDay) -> "feito ✅"
+                        else -> "${yc.count}/${h.targetPerDay}"
                     },
                     modifier = Modifier.weight(1f),
                 )
-                if (yc == null || yc.type == CheckType.FREEZE) {
+                if (yc == null || yc.type == CheckType.FREEZE || !StatsCalculator.isComplete(yc, h.targetPerDay)) {
                     OutlinedButton(onClick = { vm.checkIn(h.id, false, yesterday) }) { Text("Fiz ontem") }
                     if (h.miniVersion.isNotBlank()) {
                         Spacer(Modifier.width(6.dp))
@@ -190,5 +197,75 @@ fun DetailScreen(vm: MainViewModel, ui: HabitUi?, onBack: () -> Unit, onEdit: ()
             confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(ui.habit); onBack() }) { Text("Excluir") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
         )
+    }
+}
+
+
+@Composable
+private fun HabitCharts(ui: HabitUi) {
+    val h = ui.habit
+    val color = Color(h.color)
+    val today = Days.today()
+    val target = h.targetPerDay
+    val raw = ui.checkins
+    fun complete(d: Long) = raw[d]?.let { it.type != CheckType.FREEZE && StatsCalculator.isComplete(it, target) } == true
+
+    Text("Gráficos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+    ChartCard("Calendário") { MonthCalendar(raw, color, target) }
+
+    if (target > 1) {
+        val days = (13 downTo 0).map { today - it }
+        ChartCard("Quantidade por dia", "Linha tracejada = meta de $target") {
+            BarChart(
+                days.map { d -> raw[d]?.let { if (it.type == CheckType.FULL) it.count.toFloat() else if (it.type == CheckType.MINI) target.toFloat() else 0f } ?: 0f },
+                days.map { weekdayShort[Days.dow(it)] }, color, target = target.toFloat(), highlightLast = true,
+                valueLabel = { it.toInt().toString() },
+            )
+        }
+    }
+
+    val weekStart = today - Days.dow(today)
+    val weeks = (11 downTo 0).map { weekStart - it * 7 }
+    ChartCard("Dias concluídos por semana", "Últimas 12 semanas") {
+        BarChart(
+            weeks.map { ws -> (0..6).count { complete(ws + it) }.toFloat() },
+            weeks.map { Days.date(it).dayOfMonth.toString() }, color, max = 7f, highlightLast = true,
+            valueLabel = { it.toInt().toString() },
+        )
+    }
+
+    val start = minOf(h.createdDay, raw.keys.minOrNull() ?: h.createdDay)
+    val rates = (0..6).map { dow ->
+        var sched = 0; var done = 0
+        var d = start
+        while (d < today) {
+            if (Days.dow(d) == dow && h.isScheduled(d)) { sched++; if (complete(d)) done++ }
+            d++
+        }
+        if (sched == 0) 0f else done.toFloat() / sched
+    }
+    val weakest = rates.withIndex().filter { (h.daysMask and (1 shl it.index)) != 0 }.minByOrNull { it.value }
+    ChartCard(
+        "Taxa por dia da semana",
+        weakest?.takeIf { it.value < 0.8f }?.let { "Seu dia mais difícil: ${listOf("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")[it.index]}. Planeje a versão mínima para ele." },
+    ) {
+        BarChart(rates, weekdayShort, color, max = 1f, valueLabel = { "${(it * 100).toInt()}%" })
+    }
+
+    ChartCard("Força do hábito", "Últimos 90 dias") {
+        LineChart(StatsCalculator.strengthSeries(h, raw, today, 90), color, "90 dias atrás", "hoje")
+    }
+
+    val hours = IntArray(8)
+    raw.values.filter { it.type != CheckType.FREEZE }.forEach {
+        val hr = java.time.Instant.ofEpochMilli(it.timestamp).atZone(java.time.ZoneId.systemDefault()).hour
+        hours[hr / 3]++
+    }
+    if (hours.sum() > 0) {
+        val best = hours.withIndex().maxByOrNull { it.value }!!.index * 3
+        ChartCard("Horário em que você faz", "Você costuma fazer entre ${best}h e ${best + 3}h. Ancore o lembrete aí.") {
+            BarChart(hours.map { it.toFloat() }, (0 until 8).map { "${it * 3}h" }, color, valueLabel = { it.toInt().toString() })
+        }
     }
 }

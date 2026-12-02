@@ -55,6 +55,7 @@ import com.pedro.habito.domain.Days
 import com.pedro.habito.domain.Levels
 import com.pedro.habito.domain.Messages
 import com.pedro.habito.domain.isScheduled
+import com.pedro.habito.domain.StatsCalculator
 import com.pedro.habito.widget.WidgetPin
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
@@ -192,8 +193,9 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
     val yesterday = Days.today() - 1
     val yc = ui.checkins[yesterday]
     // Só é possível marcar atrasado o dia anterior (substitui um congelamento automático, se houver)
-    val canMarkYesterday = yc == null || yc.type == CheckType.FREEZE
-    val yesterdayCheck = yc?.takeIf { it.type != CheckType.FREEZE }
+    val yComplete = yc != null && yc.type != CheckType.FREEZE && StatsCalculator.isComplete(yc, h.targetPerDay)
+    val canMarkYesterday = !yComplete
+    val yesterdayCheck = yc?.takeIf { yComplete }
     val showLateButton = canMarkYesterday && h.isScheduled(yesterday) && yesterday >= h.createdDay
     val bg by animateColorAsState(
         if (s.doneToday) color.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface, label = "bg",
@@ -213,6 +215,7 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
                     Text(h.name, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val sub = when {
                         s.todayType == CheckType.MINI -> "Versão mínima feita. Conta!"
+                        s.target > 1 && !s.doneToday -> "${s.todayCount}/${s.target} hoje · faltam ${s.target - s.todayCount}"
                         s.doneToday -> Messages.identityVote(h)
                         h.cue.isNotBlank() -> Messages.intention(h)
                         h.miniVersion.isNotBlank() -> "Mínimo: ${h.miniVersion}"
@@ -230,10 +233,16 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
                     }
                 }
                 Box {
+                    if (s.target > 1 && !s.doneToday) {
+                        CircularProgressIndicator(
+                            progress = { s.todayCount.toFloat() / s.target }, modifier = Modifier.size(54.dp),
+                            strokeWidth = 5.dp, color = color, trackColor = color.copy(alpha = 0.2f),
+                        )
+                    }
                     Box(
                         Modifier.size(54.dp).scale(scale).clip(CircleShape)
                             .background(if (s.doneToday) color else Color.Transparent)
-                            .border(3.dp, color, CircleShape)
+                            .border(if (s.target > 1 && !s.doneToday) 0.dp else 3.dp, color, CircleShape)
                             .combinedClickable(
                                 onClick = {
                                     if (!s.doneToday) {
@@ -246,16 +255,21 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
                         contentAlignment = Alignment.Center,
                     ) {
                         if (s.doneToday) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                        else if (s.target > 1) Text("+1", fontSize = 18.sp, color = color, fontWeight = FontWeight.Black)
                         else Text("${(s.automaticity * 100).toInt()}%", fontSize = 11.sp, color = color, fontWeight = FontWeight.Bold)
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        if (s.target > 1 && s.todayCount > 0) {
+                            DropdownMenuItem(text = { Text("➕ Mais um (${s.todayCount}/${s.target})") }, onClick = { menu = false; vm.checkIn(h.id, false) })
+                            DropdownMenuItem(text = { Text("➖ Desfazer 1") }, onClick = { menu = false; vm.undo(h.id) })
+                        }
                         if (!s.doneToday) {
-                            DropdownMenuItem(text = { Text("✅ Feito") }, onClick = { menu = false; vm.checkIn(h.id, false) })
+                            if (s.target <= 1) DropdownMenuItem(text = { Text("✅ Feito") }, onClick = { menu = false; vm.checkIn(h.id, false) })
                             DropdownMenuItem(
                                 text = { Text("⏱️ Versão 2 min" + if (h.miniVersion.isNotBlank()) ": ${h.miniVersion}" else "") },
                                 onClick = { menu = false; haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.checkIn(h.id, true) },
                             )
-                        } else {
+                        } else if (s.target <= 1) {
                             DropdownMenuItem(text = { Text("↩️ Desfazer check-in") }, onClick = { menu = false; vm.undo(h.id) })
                         }
                         if (canMarkYesterday) {
@@ -275,7 +289,11 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (yc?.type == CheckType.FREEZE) "🧊 Ontem foi congelado." else "Ontem ficou sem marcar.",
+                        when {
+                            yc?.type == CheckType.FREEZE -> "🧊 Ontem foi congelado."
+                            yc != null -> "Ontem ficou em ${yc.count}/${h.targetPerDay}."
+                            else -> "Ontem ficou sem marcar."
+                        },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )

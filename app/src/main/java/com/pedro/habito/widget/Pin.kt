@@ -16,6 +16,7 @@ object WidgetPin {
     fun request(context: Context, today: Boolean, habitId: Long = -1L) {
         val mgr = AppWidgetManager.getInstance(context)
         val provider = ComponentName(context, if (today) TodayWidgetReceiver::class.java else StreakWidgetReceiver::class.java)
+        if (!today) WidgetConfig.setPending(context, habitId)
         val callback = if (today) null else PendingIntent.getBroadcast(
             context, (habitId + 1000).toInt(),
             Intent(context, WidgetPinnedReceiver::class.java).putExtra(WidgetPinnedReceiver.EXTRA_HABIT, habitId),

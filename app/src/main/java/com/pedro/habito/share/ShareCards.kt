@@ -17,6 +17,7 @@ import com.pedro.habito.data.Habit
 import com.pedro.habito.domain.Days
 import com.pedro.habito.domain.HabitStats
 import com.pedro.habito.domain.Levels
+import com.pedro.habito.domain.StatsCalculator
 import com.pedro.habito.domain.isScheduled
 import java.io.File
 import java.io.FileOutputStream
@@ -109,8 +110,9 @@ object ShareCards {
         statBox(c, 80f + 2 * (bw + 24f), 720f, bw, "${(s.rate30 * 100).toInt()}%", "últimos 30 dias", color)
 
         heatmap(c, 940f, 20) { day ->
-            when (checkins[day]?.type) {
-                CheckType.FULL -> color
+            val ck = checkins[day]
+            when (ck?.type) {
+                CheckType.FULL -> if ((ck?.count ?: 1) >= h.targetPerDay) color else withAlpha(color, 0.25f)
                 CheckType.MINI -> withAlpha(color, 0.55f)
                 CheckType.FREEZE -> withAlpha(ICE, 0.7f)
                 else -> null
@@ -132,7 +134,8 @@ object ShareCards {
         val level = Levels.levelOf(xp)
         c.drawText("Nível $level", W / 2f, 190f, paint(FLAME, 110f, true, Paint.Align.CENTER))
         c.drawText(Levels.title(level), W / 2f, 260f, paint(TEXT, 48f, align = Paint.Align.CENTER))
-        val real = checkins.filter { it.type != CheckType.FREEZE }
+        val targets = habits.associate { it.first.id to it.first.targetPerDay }
+        val real = checkins.filter { it.type != CheckType.FREEZE && StatsCalculator.isComplete(it, targets[it.habitId] ?: 1) }
         val best = habits.maxOfOrNull { it.second.bestStreak } ?: 0
         val current = habits.maxOfOrNull { it.second.currentStreak } ?: 0
         val bw = (W - 160f - 2 * 24f) / 3

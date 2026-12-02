@@ -56,7 +56,7 @@ object Notifier {
 
     fun showReminder(
         context: Context, habit: Habit, title: String, body: String,
-        channel: String = CH_REMINDER, offerYesterday: Boolean = false,
+        channel: String = CH_REMINDER, offerYesterday: Boolean = false, silent: Boolean = false,
     ) {
         if (!canPost(context)) return
         val b = NotificationCompat.Builder(context, channel)
@@ -68,7 +68,8 @@ object Notifier {
             .setContentIntent(openApp(context, habitNotificationId(habit.id)))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(0, "✅ Feito", action(context, habit.id, ActionReceiver.ACTION_DONE))
+            .setSilent(silent)
+            .addAction(0, if (habit.targetPerDay > 1) "➕ +1" else "✅ Feito", action(context, habit.id, ActionReceiver.ACTION_DONE))
         if (habit.miniVersion.isNotBlank()) {
             b.addAction(0, "⏱️ Versão 2 min", action(context, habit.id, ActionReceiver.ACTION_MINI))
         }
@@ -92,6 +93,11 @@ object Notifier {
     }
 
     fun showReward(context: Context, r: CheckResult) {
+        if (r.partial) {
+            // Progresso parcial: atualiza a notificação com o botão +1 de novo
+            showReminder(context, r.habit, "${r.habit.emoji} ${r.count}/${r.target}  +${r.xp} XP", r.praise, CH_REWARD, silent = true)
+            return
+        }
         val lines = mutableListOf("+${r.xp} XP · 🔥 ${r.streak}")
         r.chest?.let { lines += "${it.rarity.emoji} Baú ${it.rarity.label}! +${it.xp} XP" + if (it.freeze) " e 🧊" else "" }
         r.milestone?.let { lines += "🏁 $it dias!" }

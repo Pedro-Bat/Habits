@@ -34,6 +34,9 @@ data class HabitStats(
     val automaticityDays: Int,
     /** Taxa de conclusão nos últimos 30 dias programados */
     val rate30: Double,
+    /** Quantas vezes já fez hoje (para hábitos com meta diária) */
+    val todayCount: Int = 0,
+    val target: Int = 1,
 ) {
     val doneToday: Boolean get() = todayType != null
     val automaticity: Double get() = (automaticityDays / AUTOMATICITY_TARGET.toDouble()).coerceAtMost(1.0)
@@ -46,7 +49,14 @@ data class HabitStats(
 
 object StatsCalculator {
 
-    fun compute(habit: Habit, checkins: Map<Long, Checkin>, today: Long = Days.today()): HabitStats {
+    /** Um dia conta como feito se atingiu a meta diária (ou foi versão mínima / congelado). */
+    fun isComplete(c: Checkin, target: Int): Boolean = c.type != CheckType.FULL || c.count >= target
+
+    fun completed(habit: Habit, raw: Map<Long, Checkin>): Map<Long, Checkin> =
+        if (habit.targetPerDay <= 1) raw else raw.filterValues { isComplete(it, habit.targetPerDay) }
+
+    fun compute(habit: Habit, raw: Map<Long, Checkin>, today: Long = Days.today()): HabitStats {
+        val checkins = completed(habit, raw)
         val start = minOf(habit.createdDay, checkins.keys.minOrNull() ?: habit.createdDay)
         val todayCheck = checkins[today]
 
@@ -132,6 +142,33 @@ object StatsCalculator {
             missedTwice = missedTwice,
             automaticityDays = total,
             rate30 = if (sched30 == 0) 0.0 else done30.toDouble() / sched30,
+            todayCount = raw[today]?.let { if (it.type == CheckType.FULL) it.count else habit.targetPerDay } ?: 0,
+            target = habit.targetPerDay.coerceAtLeast(1),
         )
+    }
+
+    /** Série diária da força do hábito nos últimos [days] dias (para o gráfico de linha). */
+    fun strengthSeries(habit: Habit, raw: Map<Long, Checkin>, today: Long = Days.today(), days: Int = 90): List<Float> {
+        val checkins = completed(habit, raw)
+        val start = minOf(habit.createdDay, checkins.keys.minOrNull() ?: habit.createdDay)
+        val multiplier = 0.5.pow(sqrt(habit.daysPerWeek() / 7.0) / 13.0)
+        var strength = 0.0
+        val out = ArrayList<Float>()
+        var d = minOf(start, today - days + 1)
+        while (d <= today) {
+            if (d >= start) {
+                val c = checkins[d]
+                val sched = habit.isScheduled(d)
+                if ((sched && !(d == today && c == null)) || (!sched && c != null && c.type != CheckType.FREEZE)) {
+                    val v = when (c?.type) {
+                        CheckType.FULL -> 1.0; CheckType.MINI -> 0.75; CheckType.FREEZE -> 0.5; else -> 0.0
+                    }
+                    strength = strength * multiplier + v * (1 - multiplier)
+                }
+            }
+            if (d > today - days) out += strength.toFloat()
+            d++
+        }
+        return out
     }
 }

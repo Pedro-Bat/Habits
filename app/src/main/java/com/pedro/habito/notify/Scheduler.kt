@@ -34,11 +34,14 @@ object Scheduler {
 
     /** Próximo horário (a partir de agora) para um hábito, respeitando os dias da semana. */
     fun nextFor(h: Habit, now: LocalDateTime = LocalDateTime.now()): LocalDateTime? {
-        val t = LocalTime.of(h.reminderHour, h.reminderMinute)
+        val times = h.times()
         for (i in 0..7) {
             val date = now.toLocalDate().plusDays(i.toLong())
-            val dt = LocalDateTime.of(date, t)
-            if (dt.isAfter(now) && h.isScheduled(date.toEpochDay())) return dt
+            if (!h.isScheduled(date.toEpochDay())) continue
+            for ((hh, mm) in times) {
+                val dt = LocalDateTime.of(date, LocalTime.of(hh, mm))
+                if (dt.isAfter(now)) return dt
+            }
         }
         return null
     }
