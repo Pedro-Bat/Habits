@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 
 private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-fun BroadcastReceiver.goAsync(block: suspend () -> Unit) {
+fun BroadcastReceiver.runAsync(block: suspend () -> Unit) {
     val pending = goAsync()
     receiverScope.launch {
         try { block() } finally { pending.finish() }
@@ -29,12 +29,12 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_HABIT = "habit"
     }
 
-    override fun onReceive(context: Context, intent: Intent) = goAsync {
+    override fun onReceive(context: Context, intent: Intent) = runAsync {
         val repo = Repository.get(context)
         val today = Days.today()
         when (intent.action) {
             ACTION_HABIT -> {
-                val h = repo.dao.get(intent.getLongExtra(EXTRA_HABIT, -1)) ?: return@goAsync
+                val h = repo.dao.get(intent.getLongExtra(EXTRA_HABIT, -1)) ?: return@runAsync
                 val s = repo.statsFor(h)
                 if (h.isScheduled(today) && !s.doneToday && !h.archived) {
                     val body = if (s.missedLast) Messages.neverMissTwice() else Messages.reminderBody(h, s.currentStreak)
@@ -92,7 +92,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val EXTRA_HABIT = "habit"
     }
 
-    override fun onReceive(context: Context, intent: Intent) = goAsync {
+    override fun onReceive(context: Context, intent: Intent) = runAsync {
         val id = intent.getLongExtra(EXTRA_HABIT, -1)
         val r = Repository.get(context).checkIn(id, mini = intent.action == ACTION_MINI)
         Notifier.cancel(context, 5)
@@ -101,7 +101,7 @@ class ActionReceiver : BroadcastReceiver() {
 }
 
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = goAsync {
+    override fun onReceive(context: Context, intent: Intent) = runAsync {
         Scheduler.scheduleAll(context)
     }
 }
