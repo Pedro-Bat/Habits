@@ -33,7 +33,9 @@ jobs:
           disable-animations: true
           script: |
             adb logcat -c || true
-            (adb logcat -v time > logcat.txt &) ; ./gradlew --no-daemon connectedDebugAndroidTest || echo "TESTS_FAILED" > failed.txt
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -r com.pedro.habito.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
             adb pull /sdcard/Android/data/com.pedro.habito/files/shots shots || true
             adb logcat -d -v time > logcat-full.txt || true
       - uses: actions/upload-artifact@v4
@@ -43,6 +45,6 @@ jobs:
           path: |
             shots/
             logcat*.txt
-            failed.txt
+            instrument.txt
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
