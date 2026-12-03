@@ -114,12 +114,12 @@ class DeviceTest {
         shot("41_home_single_widget")
         val title = device.wait(Until.findObject(By.text("Unico teste")), 8000)
         Log.i("HabitoTest", "single widget shows habit: ${title != null}")
-        val circle = device.findObject(By.text("○"))
+        val circle = device.findObject(By.text("Marcar"))
         Log.i("HabitoTest", "single widget circle: ${circle != null}")
         circle?.click()
         Thread.sleep(5000)
         shot("42_single_after_tap")
-        Log.i("HabitoTest", "single widget check: ${repo.dao.checkin(id, Days.today())}; shows ✓: ${device.findObject(By.text("✓")) != null}")
+        Log.i("HabitoTest", "single widget check: ${repo.dao.checkin(id, Days.today())}; shows ✓: ${device.findObject(By.text("✓ Feito")) != null}")
         assertNotNull("widget de um hábito não marcou", repo.dao.checkin(id, Days.today()))
     }
 

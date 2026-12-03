@@ -334,15 +334,19 @@ private fun SingleHabitContent(h: Habit, s: HabitStats, cells: List<Float>, week
                     style = TextStyle(color = colorP, fontSize = 13.sp, fontWeight = FontWeight.Bold),
                 )
             }
-            val doneMod = GlanceModifier.size(40.dp).cornerRadius(20.dp)
-                .background(if (s.doneToday) colorP else CARD)
+            val pill = GlanceModifier.height(40.dp).cornerRadius(20.dp).padding(horizontal = 12.dp)
+                .background(if (s.doneToday) ColorProvider(Color(0xFF2EA043)) else colorP)
             Box(
-                modifier = if (s.doneToday) doneMod else doneMod.clickable(actionRunCallback<CheckAction>(actionParametersOf(HabitKey to h.id))),
+                modifier = if (s.doneToday) pill else pill.clickable(actionRunCallback<CheckAction>(actionParametersOf(HabitKey to h.id))),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    if (s.doneToday) "✓" else if (s.target > 1) "${s.todayCount}/${s.target}" else "○",
-                    style = TextStyle(color = TEXT, fontSize = if (s.target > 1 && !s.doneToday) 12.sp else 20.sp, fontWeight = FontWeight.Bold),
+                    when {
+                        s.doneToday -> "✓ Feito"
+                        s.target > 1 -> "+1  ${s.todayCount}/${s.target}"
+                        else -> "Marcar"
+                    },
+                    style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp, fontWeight = FontWeight.Bold),
                 )
             }
         }
