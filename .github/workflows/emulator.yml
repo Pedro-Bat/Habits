@@ -5,6 +5,9 @@ on:
   push:
     branches: ['debug/**']
 
+permissions:
+  contents: write
+
 jobs:
   emulator:
     runs-on: ubuntu-latest
@@ -38,6 +41,15 @@ jobs:
             adb shell am instrument -w -r com.pedro.habito.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
             adb pull /sdcard/Android/data/com.pedro.habito/files/shots shots || true
             adb logcat -d -v time > logcat-full.txt || true
+            grep -E "HabitoTest|AndroidRuntime|com.pedro.habito|Glance|SQLite|Room|E/|W/System.err" logcat-full.txt | grep -vE "chatty|ResourcesCompat" | tail -400 || true
+      - name: Publicar prints num branch para análise
+        if: always()
+        run: |
+          mkdir -p /tmp/out && cp -r shots logcat-full.txt instrument.txt /tmp/out/ 2>/dev/null || true
+          cd /tmp/out && git init -q && git checkout -q -b debug-shots
+          git config user.email "ci@example.com" && git config user.name "ci"
+          git add -A && git commit -qm "prints ${{ github.run_id }}" || true
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" debug-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
