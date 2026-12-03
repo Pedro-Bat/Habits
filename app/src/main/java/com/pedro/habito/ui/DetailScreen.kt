@@ -17,6 +17,8 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,6 +93,28 @@ fun DetailScreen(vm: MainViewModel, ui: HabitUi?, onBack: () -> Unit, onEdit: ()
                     Text(Messages.intention(h) + ".", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (h.miniVersion.isNotBlank()) Text("Mínimo: ${h.miniVersion}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (h.reward.isNotBlank()) Text("Recompensa: ${h.reward}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            // Marcar hoje direto pela tela de detalhes
+            if (!s.doneToday) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { vm.checkIn(h.id, false) },
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = color),
+                    ) { Text(if (s.target > 1) "➕ +1 hoje (${s.todayCount}/${s.target})" else "✅ Marcar hoje", fontSize = 16.sp) }
+                    if (h.miniVersion.isNotBlank()) OutlinedButton(
+                        onClick = { vm.checkIn(h.id, true) }, modifier = Modifier.height(52.dp),
+                    ) { Text("⏱️ 2 min") }
+                }
+                if (s.target > 1 && s.todayCount > 0) TextButton(onClick = { vm.undo(h.id) }) { Text("➖ Desfazer 1") }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("✅ Feito hoje" + if (s.target > 1) " (${s.todayCount}/${s.target})" else "", Modifier.weight(1f),
+                        fontWeight = FontWeight.Bold, color = color)
+                    if (s.target > 1) TextButton(onClick = { vm.checkIn(h.id, false) }) { Text("➕ Mais um") }
+                    TextButton(onClick = { vm.undo(h.id) }) { Text("Desfazer") }
                 }
             }
 

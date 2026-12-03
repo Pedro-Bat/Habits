@@ -55,8 +55,7 @@ class DeviceTest {
         val id = repo.saveHabit(Habit(name = "Ler teste", emoji = "📚", createdDay = Days.today() - 3, reminderEnabled = false))
         launchApp()
         shot("01_home")
-        // Botão redondo mostra o progresso rumo ao automático ("0%")
-        val btn = device.wait(Until.findObject(By.text("0%")), 5000)
+        val btn = device.wait(Until.findObject(By.desc("Marcar Ler teste")), 5000)
         Log.i("HabitoTest", "button found: ${btn != null}")
         btn?.click()
         Thread.sleep(2500)
@@ -81,20 +80,69 @@ class DeviceTest {
         assertNotNull("+1 não foi salvo", c)
     }
 
+    @Test fun checkInTodayFromDetail() = runBlocking {
+        val id = repo.saveHabit(Habit(name = "Detalhe teste", emoji = "🔎", createdDay = Days.today() - 1, reminderEnabled = false))
+        launchApp()
+        device.wait(Until.findObject(By.text("Detalhe teste")), 5000)?.click()
+        Thread.sleep(1500)
+        shot("30_detail")
+        val btn = device.wait(Until.findObject(By.text("✅ Marcar hoje")), 5000)
+        Log.i("HabitoTest", "detail button found: ${btn != null}")
+        btn?.click(); Thread.sleep(2000)
+        shot("31_detail_after")
+        assertNotNull("check-in pela tela de detalhes não foi salvo", repo.dao.checkin(id, Days.today()))
+    }
+
+    private fun pinAndConfirm(today: Boolean, habitId: Long = -1L, tag: String) {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { WidgetPin.request(ctx, today = today, habitId = habitId) }
+        Thread.sleep(2500)
+        shot("${tag}_pin_dialog")
+        val add = device.wait(Until.findObject(By.textContains("Add").clickable(true)), 4000)
+            ?: device.findObject(By.textContains("ADICIONAR")) ?: device.findObject(By.textContains("Adicionar"))
+        Log.i("HabitoTest", "[$tag] pin add button: ${add?.text}")
+        add?.click()
+        Thread.sleep(3000)
+        shot("${tag}_after_add")
+        device.pressHome()
+        Thread.sleep(4000)
+    }
+
+    @Test fun singleHabitWidget() = runBlocking {
+        val id = repo.saveHabit(Habit(name = "Unico teste", emoji = "🎯", createdDay = Days.today() - 2, reminderEnabled = false))
+        launchApp()
+        pinAndConfirm(today = false, habitId = id, tag = "40")
+        shot("41_home_single_widget")
+        val title = device.wait(Until.findObject(By.text("Unico teste")), 8000)
+        Log.i("HabitoTest", "single widget shows habit: ${title != null}")
+        val circle = device.findObject(By.text("○"))
+        Log.i("HabitoTest", "single widget circle: ${circle != null}")
+        circle?.click()
+        Thread.sleep(5000)
+        shot("42_single_after_tap")
+        Log.i("HabitoTest", "single widget check: ${repo.dao.checkin(id, Days.today())}; shows ✓: ${device.findObject(By.text("✓")) != null}")
+        assertNotNull("widget de um hábito não marcou", repo.dao.checkin(id, Days.today()))
+    }
+
+    @Test fun widgetUpdatesAfterAppCheckIn() = runBlocking {
+        val id = repo.saveHabit(Habit(name = "Sync teste", emoji = "🔄", createdDay = Days.today() - 2, reminderEnabled = false))
+        launchApp()
+        pinAndConfirm(today = true, tag = "50")
+        launchApp()
+        device.wait(Until.findObject(By.desc("Marcar Sync teste")), 5000)?.click()
+        Thread.sleep(2000)
+        device.pressBack()
+        device.pressHome()
+        Thread.sleep(5000)
+        shot("51_widget_after_app_check")
+        val synced = device.wait(Until.findObject(By.textContains("1/1")), 6000)
+        Log.i("HabitoTest", "widget synced after app check: ${synced != null}; db=${repo.dao.checkin(id, Days.today())}")
+        assertNotNull("widget não atualizou após marcar no app", synced)
+    }
+
     @Test fun checkInTodayFromWidget() = runBlocking {
         val id = repo.saveHabit(Habit(name = "Widget teste", emoji = "🧪", createdDay = Days.today() - 2, reminderEnabled = false))
         launchApp()
-        // Pede para fixar o widget "Hoje" e confirma no diálogo do launcher
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { WidgetPin.request(ctx, today = true) }
-        Thread.sleep(2500)
-        shot("20_pin_dialog")
-        val add = device.wait(Until.findObject(By.textContains("Add").clickable(true)), 4000)
-            ?: device.findObject(By.textContains("ADICIONAR")) ?: device.findObject(By.textContains("Adicionar"))
-        Log.i("HabitoTest", "pin add button: ${add?.text}")
-        add?.click()
-        Thread.sleep(2500)
-        device.pressHome()
-        Thread.sleep(4000)
+        pinAndConfirm(today = true, tag = "20")
         shot("21_home_with_widget")
         val row = device.wait(Until.findObject(By.text("Widget teste")), 8000)
         Log.i("HabitoTest", "widget row found: ${row != null}")

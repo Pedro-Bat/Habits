@@ -38,14 +38,17 @@ jobs:
             adb logcat -c || true
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            sleep 40
+            adb shell input keyevent 82 || true
             adb shell am instrument -w -r com.pedro.habito.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
+            adb shell am instrument -w -r com.pedro.habito.test/androidx.test.runner.AndroidJUnitRunner | tee instrument2.txt
             adb pull /sdcard/Android/data/com.pedro.habito/files/shots shots || true
             adb logcat -d -v time > logcat-full.txt || true
             grep -E "HabitoTest|AndroidRuntime|com.pedro.habito|Glance|SQLite|Room|E/|W/System.err" logcat-full.txt | grep -vE "chatty|ResourcesCompat" | tail -400 || true
       - name: Publicar prints num branch para análise
         if: always()
         run: |
-          mkdir -p /tmp/out && cp -r shots logcat-full.txt instrument.txt /tmp/out/ 2>/dev/null || true
+          mkdir -p /tmp/out && cp -r shots logcat-full.txt instrument.txt instrument2.txt /tmp/out/ 2>/dev/null || true
           cd /tmp/out && git init -q && git checkout -q -b debug-shots
           git config user.email "ci@example.com" && git config user.name "ci"
           git add -A && git commit -qm "prints ${{ github.run_id }}" || true

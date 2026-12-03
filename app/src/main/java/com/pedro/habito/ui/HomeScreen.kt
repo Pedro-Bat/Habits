@@ -59,6 +59,8 @@ import com.pedro.habito.domain.StatsCalculator
 import com.pedro.habito.widget.WidgetPin
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -230,6 +232,8 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
                         if (h.freezes > 0) Text("🧊 ${h.freezes}", fontSize = 13.sp, color = Ice)
                         Spacer(Modifier.width(10.dp))
                         Text("💪 ${(s.strength * 100).toInt()}%", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(10.dp))
+                        Text("🧠 ${s.automaticityDays}/66", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Box {
@@ -243,6 +247,7 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
                         Modifier.size(54.dp).scale(scale).clip(CircleShape)
                             .background(if (s.doneToday) color else Color.Transparent)
                             .border(if (s.target > 1 && !s.doneToday) 0.dp else 3.dp, color, CircleShape)
+                            .semantics { contentDescription = if (s.doneToday) "Feito: ${h.name}" else "Marcar ${h.name}" }
                             .combinedClickable(
                                 onClick = {
                                     if (!s.doneToday) {
@@ -256,7 +261,7 @@ private fun HabitCard(ui: HabitUi, vm: MainViewModel, onOpen: (Long) -> Unit) {
                     ) {
                         if (s.doneToday) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(30.dp))
                         else if (s.target > 1) Text("+1", fontSize = 18.sp, color = color, fontWeight = FontWeight.Black)
-                        else Text("${(s.automaticity * 100).toInt()}%", fontSize = 11.sp, color = color, fontWeight = FontWeight.Bold)
+                        else Icon(Icons.Filled.Check, null, tint = color.copy(alpha = 0.55f), modifier = Modifier.size(30.dp))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         if (s.target > 1 && s.todayCount > 0) {
