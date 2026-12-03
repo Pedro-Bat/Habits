@@ -104,7 +104,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { WidgetPin.request(context, today = true) }) { Text("Hoje") }
-                    OutlinedButton(onClick = { WidgetPin.request(context, today = false) }) { Text("Sequência") }
+                    OutlinedButton(onClick = { WidgetPin.requestWeek(context) }) { Text("Semana") }
                     TextButton(onClick = { vm.hideWidgetHint() }) { Text("Depois") }
                 }
             }

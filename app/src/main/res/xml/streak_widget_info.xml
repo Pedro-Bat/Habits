@@ -10,5 +10,5 @@
     android:initialLayout="@layout/glance_default_loading_layout"
     android:description="@string/widget_streak_desc"
     android:configure="com.pedro.habito.widget.StreakWidgetConfigActivity"
-    android:widgetFeatures="reconfigurable|configuration_optional"
+    android:widgetFeatures="reconfigurable"
     android:previewLayout="@layout/widget_preview_streak" />

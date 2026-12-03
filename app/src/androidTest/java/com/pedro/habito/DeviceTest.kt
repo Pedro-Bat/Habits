@@ -15,6 +15,7 @@ import com.pedro.habito.domain.Days
 import com.pedro.habito.widget.WidgetPin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -137,6 +138,29 @@ class DeviceTest {
         val synced = device.wait(Until.findObject(By.textContains("1/1")), 6000)
         Log.i("HabitoTest", "widget synced after app check: ${synced != null}; db=${repo.dao.checkin(id, Days.today())}")
         assertNotNull("widget não atualizou após marcar no app", synced)
+    }
+
+    @Test fun weekWidget() = runBlocking {
+        val a = repo.saveHabit(Habit(name = "Semana A", emoji = "🅰️", createdDay = Days.today() - 6, reminderEnabled = false))
+        val b = repo.saveHabit(Habit(name = "Semana B", emoji = "🅱️", createdDay = Days.today() - 6, reminderEnabled = false))
+        repo.checkIn(a, false, Days.today() - 1)
+        launchApp()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { WidgetPin.requestWeek(ctx) }
+        Thread.sleep(2500)
+        device.wait(Until.findObject(By.textContains("Add").clickable(true)), 4000)?.click()
+        Thread.sleep(3000)
+        device.pressHome()
+        Thread.sleep(4000)
+        shot("60_week_widget")
+        // toca no "•" de hoje da linha do hábito B
+        val dots = device.findObjects(By.text("•"))
+        Log.i("HabitoTest", "week widget today dots: ${dots.size}")
+        dots.lastOrNull()?.click()
+        Thread.sleep(5000)
+        shot("61_week_after_tap")
+        val marked = listOf(a, b).count { repo.dao.checkin(it, Days.today()) != null }
+        Log.i("HabitoTest", "week widget marked today: $marked")
+        assertTrue("widget semana não marcou", marked == 1)
     }
 
     @Test fun checkInTodayFromWidget() = runBlocking {

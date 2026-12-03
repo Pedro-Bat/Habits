@@ -57,6 +57,7 @@ object Widgets {
     suspend fun refresh(context: Context) {
         runCatching { TodayWidget().updateAll(context) }
         runCatching { StreakWidget().updateAll(context) }
+        runCatching { WeekWidget().updateAll(context) }
     }
 }
 
@@ -369,6 +370,132 @@ private fun SingleHabitContent(h: Habit, s: HabitStats, cells: List<Float>, week
                     v < 1f -> color.copy(alpha = 0.5f)
                     else -> color
                 }
+            )
+        }
+    }
+}
+
+// ---------- Widget "Semana": cada hábito com os 7 dias da semana ----------
+
+class WeekWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val repo = Repository.get(context)
+        val habitsFlow = repo.dao.observeActive()
+        val checksFlow = repo.dao.observeCheckins()
+        provideContent {
+            val habits by habitsFlow.collectAsState(initial = null)
+            val checks by checksFlow.collectAsState(initial = null)
+            val hs = habits
+            val cs = checks
+            if (hs == null || cs == null) Loading() else WeekContent(hs, cs)
+        }
+    }
+}
+
+class WeekWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = WeekWidget()
+}
+
+private val DAY_LETTERS = listOf("S", "T", "Q", "Q", "S", "S", "D")
+
+@Composable
+private fun WeekContent(habits: List<Habit>, all: List<Checkin>) {
+    val today = Days.today()
+    val monday = today - Days.dow(today)
+    val byHabit = all.groupBy { it.habitId }
+    Column(modifier = GlanceModifier.fillMaxSize().background(BG).cornerRadius(20.dp).padding(10.dp)) {
+        Row(
+            modifier = GlanceModifier.fillMaxWidth().clickable(actionStartActivity<MainActivity>()),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Semana", modifier = GlanceModifier.defaultWeight(),
+                style = TextStyle(color = TEXT, fontSize = 15.sp, fontWeight = FontWeight.Bold))
+            for (i in 0 until 7) {
+                Box(modifier = GlanceModifier.width(22.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        DAY_LETTERS[i],
+                        style = TextStyle(
+                            color = if (monday + i == today) ACCENT else MUTED, fontSize = 11.sp,
+                            fontWeight = if (monday + i == today) FontWeight.Bold else FontWeight.Normal,
+                        ),
+                    )
+                }
+            }
+            Box(modifier = GlanceModifier.width(30.dp)) {}
+        }
+        Spacer(GlanceModifier.height(4.dp))
+        if (habits.isEmpty()) {
+            Text("Nenhum hábito ainda.", style = TextStyle(color = MUTED, fontSize = 13.sp))
+        } else {
+            LazyColumn {
+                items(habits, itemId = { it.id }) { h ->
+                    val raw = byHabit[h.id].orEmpty().associateBy { it.day }
+                    Column {
+                        WeekRow(h, raw, monday, today)
+                        Spacer(GlanceModifier.height(3.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekRow(h: Habit, raw: Map<Long, Checkin>, monday: Long, today: Long) {
+    val color = Color(h.color)
+    var doneWeek = 0
+    var schedWeek = 0
+    for (i in 0 until 7) {
+        val d = monday + i
+        if (h.isScheduled(d) && d >= h.createdDay) schedWeek++
+        val c = raw[d]
+        if (c != null && c.type != CheckType.FREEZE && StatsCalculator.isComplete(c, h.targetPerDay)) doneWeek++
+    }
+    Row(
+        modifier = GlanceModifier.fillMaxWidth().background(CARD).cornerRadius(10.dp).padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "${h.emoji} ${h.name}", maxLines = 1, modifier = GlanceModifier.defaultWeight(),
+            style = TextStyle(color = TEXT, fontSize = 13.sp),
+        )
+        for (i in 0 until 7) {
+            val d = monday + i
+            val c = raw[d]
+            val complete = c != null && c.type != CheckType.FREEZE && StatsCalculator.isComplete(c, h.targetPerDay)
+            val scheduled = h.isScheduled(d)
+            val bg = when {
+                c?.type == CheckType.FREEZE -> Color(0xFF58A6FF)
+                c?.type == CheckType.MINI -> color.copy(alpha = 0.6f)
+                complete -> color
+                c != null -> color.copy(alpha = 0.3f)
+                d > today || !scheduled -> Color(0x00000000)
+                d == today -> Color(0xFF2C3542)
+                else -> Color(0xFF3A2328) // dia programado que passou sem marcar
+            }
+            val label = when {
+                complete || c?.type == CheckType.MINI -> "✓"
+                c?.type == CheckType.FREEZE -> "❄"
+                c != null -> "${c.count}"
+                d == today -> if (h.targetPerDay > 1) "+" else "•"
+                !scheduled -> "·"
+                else -> ""
+            }
+            val cell = GlanceModifier.size(20.dp).cornerRadius(6.dp).background(ColorProvider(bg))
+            val canTap = d == today && !complete
+            Box(modifier = GlanceModifier.width(22.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = if (canTap) cell.clickable(actionRunCallback<CheckAction>(actionParametersOf(HabitKey to h.id))) else cell,
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, style = TextStyle(color = TEXT, fontSize = 11.sp, fontWeight = FontWeight.Bold))
+                }
+            }
+        }
+        Box(modifier = GlanceModifier.width(30.dp), contentAlignment = Alignment.CenterEnd) {
+            Text(
+                "$doneWeek/$schedWeek",
+                style = TextStyle(color = if (schedWeek in 1..doneWeek) DONE else MUTED, fontSize = 11.sp, fontWeight = FontWeight.Bold),
             )
         }
     }

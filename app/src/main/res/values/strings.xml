@@ -3,4 +3,5 @@
     <string name="widget_loading">Carregando…</string>
     <string name="widget_today_desc">Hábitos de hoje: marque com um toque</string>
     <string name="widget_streak_desc">Sequência, nível e mapa de calor</string>
+    <string name="widget_week_desc">Cada hábito com os 7 dias da semana</string>
 </resources>

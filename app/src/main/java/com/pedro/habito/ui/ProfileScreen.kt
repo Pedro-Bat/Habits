@@ -122,8 +122,9 @@ fun ProfileScreen(
         Text("Widgets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { WidgetPin.request(context, today = true) }) { Text("➕ Widget Hoje") }
-            OutlinedButton(onClick = { WidgetPin.request(context, today = false) }) { Text("➕ Widget geral") }
+            OutlinedButton(onClick = { WidgetPin.requestWeek(context) }) { Text("➕ Widget Semana") }
         }
+        OutlinedButton(onClick = { WidgetPin.request(context, today = false) }) { Text("➕ Widget sequência geral") }
         Text("Para um widget de um hábito só, abra o hábito e toque em \"Widget deste hábito\". Segurando o widget na tela inicial também dá para trocar o hábito.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
